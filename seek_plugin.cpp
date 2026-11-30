@@ -63,6 +63,7 @@ constexpr int RequestMs = 3500;
 // 机器人对状态、待播和歌词共用 250 ms 限流，留出定时器与传输余量。
 constexpr int ReadSpacingMs = 325;
 constexpr int PlayerMaxWidth = 660;
+constexpr int MaxCoverBytes = 384 * 1024;
 constexpr char Protocol[] = "ms4 ";
 
 enum class Request { None, Discover, Join, State, Seek, Action, Lyrics, Queue, Details };
@@ -1580,7 +1581,6 @@ private:
                 path.truncate(suffix);
             cover.setPath(path + QStringLiteral("@160w.jpg"));
         }
-        constexpr int MaxCoverBytes = 384 * 1024;
         QNetworkRequest request(cover);
         // 只向已验证的图片域名请求，不跟随跳转、不带 Cookie、不落盘。
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
