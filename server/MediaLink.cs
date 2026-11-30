@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Web;
 using TS3AudioBot.Audio;
@@ -24,6 +25,33 @@ namespace MusicSeek
         }
 
         public bool Matches(MediaLink? other) => other != null && Source == other.Source && Url == other.Url;
+
+        public string PublicUrl()
+        {
+            if (Source != Bili)
+                return Url;
+            var uri = new Uri(Url);
+            var part = HttpUtility.ParseQueryString(uri.Query).Get("p");
+            return new UriBuilder(uri)
+            {
+                Query = uint.TryParse(part, out var page) && page > 0 ? "p=" + page : ""
+            }.Uri.AbsoluteUri;
+        }
+
+        public string? CoverFor(PlayInfoEventArgs? track)
+        {
+            var value = track?.ResourceData.Get(Source == Bili ? "BiliAudio.Thumbnail" : "PlayUri");
+            if (string.IsNullOrEmpty(value) || value!.Length > 360 || value.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)) ||
+                !Uri.TryCreate(value, UriKind.Absolute, out var uri) || !uri.IsDefaultPort ||
+                uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                return null;
+            var suffix = Source == Bili ? ".hdslb.com" : ".music.126.net";
+            if (!uri.IdnHost.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                return null;
+            var url = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri.AbsoluteUri;
+            return url.Length <= 360 ? url : null;
+        }
 
         public static MediaLink? FromTrack(PlayInfoEventArgs? track)
         {

@@ -1,22 +1,32 @@
 #include <QAbstractTextDocumentLayout>
+#include <QAction>
 #include <QApplication>
+#include <QBuffer>
 #include <QButtonGroup>
+#include <QClipboard>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QElapsedTimer>
 #include <QGridLayout>
 #include <QHash>
 #include <QHBoxLayout>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMouseEvent>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkReply>
+#include <QtNetwork/QSslError>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -37,6 +47,7 @@
 #include <QVector>
 #include <QtMath>
 #include <algorithm>
+#include <initializer_list>
 #include <utility>
 
 #include "ts3_functions.h"
@@ -54,7 +65,7 @@ constexpr int ReadSpacingMs = 325;
 constexpr int PlayerMaxWidth = 660;
 constexpr char Protocol[] = "ms4 ";
 
-enum class Request { None, Discover, Join, State, Seek, Action, Lyrics, Queue };
+enum class Request { None, Discover, Join, State, Seek, Action, Lyrics, Queue, Details };
 
 struct LiveSession {
     uint64 connection;
@@ -124,7 +135,7 @@ LinkHint linkHint(const QUrl& url)
     return {};
 }
 
-enum class Glyph { Music, Previous, Play, Pause, Next, AddNext, Lyrics, Volume, Shuffle };
+enum class Glyph { Music, Previous, Play, Pause, Next, AddNext, Lyrics, Volume, Shuffle, Yun, Bili, External };
 
 QIcon playerIcon(Glyph glyph, const QColor& color)
 {
@@ -144,6 +155,34 @@ QIcon playerIcon(Glyph glyph, const QColor& color)
         painter.drawPath(notes);
         painter.drawEllipse(QRectF(3, 16, 6, 4));
         painter.drawEllipse(QRectF(15, 14, 6, 4));
+    } else if (glyph == Glyph::Yun) {
+        QPainterPath swirl;
+        swirl.moveTo(12, 11);
+        swirl.cubicTo(8, 8, 6, 14, 10, 16);
+        swirl.cubicTo(15, 19, 19, 14, 16, 9);
+        swirl.cubicTo(13, 4, 4, 6, 3, 13);
+        swirl.cubicTo(2, 22, 18, 24, 21, 13);
+        swirl.cubicTo(22, 9, 19, 6, 16, 5);
+        swirl.lineTo(16, 2);
+        swirl.lineTo(21, 4);
+        painter.drawPath(swirl);
+    } else if (glyph == Glyph::Bili) {
+        painter.drawRoundedRect(QRectF(3, 8, 18, 13), 3, 3);
+        painter.drawLine(QPointF(7, 3), QPointF(11, 7));
+        painter.drawLine(QPointF(17, 3), QPointF(13, 7));
+        painter.drawLine(QPointF(7, 14), QPointF(9, 13));
+        painter.drawLine(QPointF(15, 13), QPointF(17, 14));
+    } else if (glyph == Glyph::External) {
+        painter.drawLine(QPointF(13, 4), QPointF(20, 4));
+        painter.drawLine(QPointF(20, 4), QPointF(20, 11));
+        painter.drawLine(QPointF(20, 4), QPointF(11, 13));
+        QPainterPath frame;
+        frame.moveTo(9, 6);
+        frame.lineTo(5, 6);
+        frame.lineTo(5, 19);
+        frame.lineTo(18, 19);
+        frame.lineTo(18, 15);
+        painter.drawPath(frame);
     } else if (glyph == Glyph::AddNext) {
         for (int y : {6, 12, 18})
             painter.drawLine(QPointF(3, y), QPointF(11, y));
@@ -215,6 +254,8 @@ QString playerStyle(bool dark)
 #playerControls QComboBox:focus { border-color: @accent; }
 #playerControls QPushButton:disabled, #playerControls QComboBox:disabled { color: @muted; background: transparent; }
 #playerControls QPushButton[transport="true"] { padding: 0; min-height: 30px; border-color: @line; }
+#playerControls QPushButton#sourceLink { min-height: 26px; }
+#playerControls QPushButton#sourceLink::menu-indicator { image: none; }
 #playerControls QPushButton#pause, #playerControls QPushButton#play { background: @soft; color: @accent; }
 #playerControls QPushButton#pause:hover, #playerControls QPushButton#play:hover { background: @hover; }
 #playerControls QPushButton#pause:disabled, #playerControls QPushButton#play:disabled {
@@ -223,6 +264,7 @@ QString playerStyle(bool dark)
 #playerControls QWidget#sourcePicker, #playerControls QComboBox { background: @field; border: 1px solid @line; border-radius: 5px; }
 #playerControls QPushButton[segment="true"]:hover { background: @hover; }
 #playerControls QPushButton[segment="true"]:checked { background: @soft; color: @accent; }
+#playerControls QPushButton[requestAction="true"] { padding: 0 8px; min-height: 24px; }
 #playerControls QPushButton#lyrics:checked { background: @soft; color: @accent; }
 #playerControls QPushButton[disclosure="true"] { text-align: left; padding: 3px 24px 3px 1px; }
 #playerControls QPushButton[secondary="true"] { border-color: @line; }
@@ -403,6 +445,37 @@ protected:
     }
 };
 
+class RequestSection final : public QWidget {
+public:
+    using QWidget::QWidget;
+
+    void setResponsiveButtons(std::initializer_list<QPushButton*> buttons)
+    {
+        for (auto* button : buttons)
+            responsive.push_back({button, button->text()});
+        fitButtons();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QWidget::resizeEvent(event);
+        fitButtons();
+    }
+
+private:
+    void fitButtons()
+    {
+        for (const auto& item : responsive) {
+            const auto label = width() < 350 ? QString{} : item.second;
+            if (item.first->text() != label)
+                item.first->setText(label);
+        }
+    }
+
+    QVector<QPair<QPushButton*, QString>> responsive;
+};
+
 class SeekSlider final : public QSlider {
 public:
     SeekSlider(QWidget* parent, const QColor& active, const QColor& rail, const QColor& surface, int preferredWidth = 0)
@@ -519,6 +592,7 @@ public:
         seekRefresh.setSingleShot(true);
         lyricLoad.setSingleShot(true);
         queueLoad.setSingleShot(true);
+        detailsLoad.setSingleShot(true);
         infoResize.setSingleShot(true);
         poll.setInterval(PollMs);
         clock.setInterval(200);
@@ -526,6 +600,7 @@ public:
         connect(&seekRefresh, &QTimer::timeout, this, [this] { readState(); });
         connect(&lyricLoad, &QTimer::timeout, this, [this] { loadLyrics(); });
         connect(&queueLoad, &QTimer::timeout, this, [this] { loadQueue(); });
+        connect(&detailsLoad, &QTimer::timeout, this, [this] { loadDetails(); });
         connect(&infoResize, &QTimer::timeout, this, [this] { fitNativeInfo(); });
         connect(&poll, &QTimer::timeout, this, [this] { readState(); });
         connect(&clock, &QTimer::timeout, this, [this] { renderTime(); });
@@ -544,6 +619,8 @@ public:
                 if (panel && lyricsOpen) lyricsNow->setText(QStringLiteral("歌词加载超时"));
             } else if (expired == Request::Queue) {
                 if (panel && queueButton->isChecked()) queueText->setText(QStringLiteral("待播列表加载超时"));
+            } else if (expired == Request::Details) {
+                detailsFor = version.track;
             } else if (expired == Request::State) {
                 sessions.remove(sessionKey());
                 supported = false;
@@ -556,7 +633,7 @@ public:
         });
     }
 
-    ~SeekControl() override { restoreInfo(); delete panel; }
+    ~SeekControl() override { cancelCover(); restoreInfo(); delete panel; }
 
     void select(uint64 handler, uint64 client, PluginItemType kind)
     {
@@ -611,6 +688,7 @@ public:
         selectedSource = "yun";
         drafts.clear();
         clearLyrics();
+        clearDetails();
         queueRevision.clear();
         modeSource.clear();
         confirmedMode.clear();
@@ -623,6 +701,7 @@ public:
             brand->clear();
             requestButton->setChecked(true);
             queueButton->setChecked(false);
+            queueSummary->clear();
             panel->verticalScrollBar()->setValue(0);
             setResult({});
         }
@@ -687,6 +766,11 @@ public:
             applyQueue(state);
             return;
         }
+        if (completed == Request::Details) {
+            detailsFor = version.track;
+            applyDetails(state);
+            return;
+        }
         if (completed == Request::Seek) {
             seeking = false;
             if (error == "changed")
@@ -730,6 +814,8 @@ public:
         const auto track = state.value("track").toString().toLatin1();
         if (version.track != track) {
             clearLyrics();
+            clearDetails();
+            queueSummary->clear();
             if (modeSource == "bili") {
                 confirmedMode.clear();
                 displayMode();
@@ -756,6 +842,8 @@ public:
             lyricLoad.start(340);
         if (queueButton->isChecked() && capabilities.value("queue").toBool() && queueRevision != version.revision)
             queueLoad.start(0);
+        if (capabilities.value("details").toBool() && detailsFor != version.track && !detailsLoad.isActive())
+            detailsLoad.start(0);
         if (!clock.isActive())
             clock.start();
     }
@@ -824,12 +912,6 @@ private:
                 controls->setContentsMargins(14, 10, 14, 8);
                 controls->setSpacing(8);
                 auto* header = new QHBoxLayout;
-                auto* artwork = new QLabel(panel);
-                artwork->setObjectName(QStringLiteral("cover"));
-                artwork->setFixedSize(34, 34);
-                artwork->setAlignment(Qt::AlignCenter);
-                artwork->setPixmap(playerIcon(Glyph::Music, accent).pixmap(18, 18));
-                header->addWidget(artwork);
                 brand = new QLabel(panel);
                 brand->setTextFormat(Qt::PlainText);
                 brand->setWordWrap(true);
@@ -837,6 +919,26 @@ private:
                 headerFont.setBold(true);
                 brand->setFont(headerFont);
                 header->addWidget(brand, 1);
+                openSource = new QPushButton(playerIcon(Glyph::External, muted), QString{}, panel);
+                openSource->setFixedSize(30, 28);
+                openSource->setProperty("transport", true);
+                openSource->setObjectName(QStringLiteral("sourceLink"));
+                openSource->setAccessibleName(QStringLiteral("曲目原链接"));
+                openSource->setToolTip(QStringLiteral("打开或复制曲目原链接"));
+                auto* sourceMenu = new QMenu(openSource);
+                auto* openPage = sourceMenu->addAction(QStringLiteral("打开原链接"));
+                auto* copyPage = sourceMenu->addAction(QStringLiteral("复制原链接"));
+                openSource->setMenu(sourceMenu);
+                connect(openPage, &QAction::triggered, this, [this] {
+                    if (!sourcePage.isEmpty())
+                        QDesktopServices::openUrl(sourcePage);
+                });
+                connect(copyPage, &QAction::triggered, this, [this] {
+                    if (!sourcePage.isEmpty())
+                        QApplication::clipboard()->setText(sourcePage.toString(QUrl::FullyEncoded));
+                });
+                openSource->hide();
+                header->addWidget(openSource);
                 controls->addLayout(header);
                 addRule(controls);
                 title = new QLabel(panel);
@@ -859,6 +961,15 @@ private:
                 metadata->setSpacing(5);
                 metadata->addLayout(contextRow);
                 metadata->addWidget(title);
+                artwork = new QLabel(panel);
+                artwork->setObjectName(QStringLiteral("cover"));
+                artwork->setFixedSize(48, 48);
+                artwork->setAlignment(Qt::AlignCenter);
+                artwork->setPixmap(playerIcon(Glyph::Music, accent).pixmap(20, 20));
+                auto* nowPlaying = new QHBoxLayout;
+                nowPlaying->setSpacing(10);
+                nowPlaying->addWidget(artwork, 0, Qt::AlignTop);
+                nowPlaying->addLayout(metadata, 1);
                 slider = new SeekSlider(panel, accent, rail, surface);
                 slider->setAccessibleName(QStringLiteral("播放进度"));
                 value = new QLabel(panel);
@@ -879,7 +990,7 @@ private:
                 result = new QLabel(panel);
                 result->setTextFormat(Qt::PlainText);
                 result->setWordWrap(true);
-                controls->addLayout(metadata);
+                controls->addLayout(nowPlaying);
                 controls->addLayout(timeline);
                 addPlayerControls(controls);
                 result->hide();
@@ -1074,7 +1185,7 @@ private:
         controls->addWidget(lyricPanel);
         lyricPanel->hide();
 
-        auto* requestPanel = new QWidget(panel);
+        auto* requestPanel = new RequestSection(panel);
         auto* requestBox = new QVBoxLayout(requestPanel);
         requestBox->setContentsMargins(0, 0, 0, 2);
         requestBox->setSpacing(6);
@@ -1090,12 +1201,15 @@ private:
         auto* sources = new QHBoxLayout(sourcePicker);
         sources->setContentsMargins(2, 2, 2, 2);
         sources->setSpacing(2);
-        yunTab = new QPushButton(QStringLiteral("云音乐"), sourcePicker);
-        biliTab = new QPushButton(QStringLiteral("哔哩哔哩"), sourcePicker);
+        yunTab = new QPushButton(playerIcon(Glyph::Yun, QColor("#d9434c")), QStringLiteral("云音乐"), sourcePicker);
+        biliTab = new QPushButton(playerIcon(Glyph::Bili, QColor("#1795b6")), QStringLiteral("哔哩哔哩"), sourcePicker);
         auto* group = new QButtonGroup(sourcePicker);
         for (auto* tab : {yunTab, biliTab}) {
             tab->setCheckable(true);
             tab->setProperty("segment", true);
+            tab->setIconSize(QSize(16, 16));
+            tab->setAccessibleName(tab->text());
+            tab->setToolTip(tab->text());
             group->addButton(tab);
             sources->addWidget(tab);
         }
@@ -1110,10 +1224,21 @@ private:
         entry->setMinimumWidth(64);
         entry->setMaxLength(380);
         entry->setAccessibleName(QStringLiteral("点歌链接"));
-        playButton = new QPushButton(playerIcon(Glyph::Play, accent), QStringLiteral("立即播放"), requestBody);
+        playButton = new QPushButton(playerIcon(Glyph::Play, accent), QStringLiteral("播放"), requestBody);
         playButton->setObjectName(QStringLiteral("play"));
-        addButton = new CompactAction(playerIcon(Glyph::AddNext, ink), QStringLiteral("加入下一首"), requestBody);
-        randomButton = new CompactAction(playerIcon(Glyph::Shuffle, ink), QStringLiteral("随机播单"), requestBody);
+        playButton->setAccessibleName(QStringLiteral("立即播放"));
+        playButton->setToolTip(QStringLiteral("立即播放"));
+        addButton = new CompactAction(playerIcon(Glyph::AddNext, ink), QStringLiteral("下一首播放"), requestBody);
+        randomButton = new CompactAction(playerIcon(Glyph::Shuffle, ink), QStringLiteral("随机"), requestBody);
+        randomButton->setAccessibleName(QStringLiteral("随机播单"));
+        randomButton->setToolTip(QStringLiteral("随机播单"));
+        const int requestHeight = qMax(34, entry->fontMetrics().height() + 12);
+        entry->setFixedHeight(requestHeight);
+        for (auto* button : {playButton, addButton, randomButton}) {
+            button->setProperty("requestAction", true);
+            button->setFixedHeight(requestHeight);
+        }
+        requestPanel->setResponsiveButtons({yunTab, biliTab, addButton, randomButton});
         request->addWidget(entry, 1);
         request->addWidget(playButton);
         request->addWidget(addButton);
@@ -1136,7 +1261,12 @@ private:
         queueLayout->setContentsMargins(0, 0, 0, 4);
         queueLayout->setSpacing(6);
         auto* modeRow = new QHBoxLayout;
-        modeRow->addStretch();
+        queueSummary = new QLabel(queueBody);
+        queueSummary->setProperty("muted", true);
+        queueSummary->setTextFormat(Qt::PlainText);
+        queueSummary->setWordWrap(true);
+        queueSummary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        modeRow->addWidget(queueSummary, 1);
         auto* modeLabel = new QLabel(QStringLiteral("播放模式"), queueBody);
         modeLabel->setProperty("muted", true);
         modeRow->addWidget(modeLabel);
@@ -1366,17 +1496,159 @@ private:
         if (!panel || !queueButton->isChecked())
             return;
         if (state.value("error").isString()) {
+            queueSummary->clear();
             queueText->setText(QStringLiteral("暂时无法读取待播列表"));
             return;
         }
         confirmedMode = state.value("mode").toString().toLatin1();
         displayMode();
+        const auto remaining = state.value("remaining").toInt(-1);
+        const auto summaryName = state.value("name").toString();
+        const auto listPosition = state.value("index").toInt(-1);
+        const auto total = state.value("total").toInt(-1);
+        auto summary = summaryName;
+        if (remaining >= 0)
+            summary = QStringLiteral("剩余 %1 条").arg(remaining);
+        else if (listPosition > 0 && (total > 1 || !summaryName.isEmpty()))
+            summary = QStringLiteral("%1 · %2/%3")
+                .arg(summaryName.isEmpty() ? QStringLiteral("歌单") : summaryName).arg(listPosition).arg(total);
+        queueSummary->setText(summary);
         QStringList lines;
         for (const auto& entry : state.value("titles").toArray()) {
             if (entry.isString() && lines.size() < 3)
                 lines.append(QStringLiteral("%1. %2").arg(lines.size() + 1).arg(entry.toString()));
         }
         queueText->setText(lines.isEmpty() ? QStringLiteral("暂无待播曲目") : lines.join('\n'));
+    }
+
+    void loadDetails()
+    {
+        if (!panel || version.track.isEmpty() || detailsFor == version.track ||
+            !capabilities.value("details").toBool() || !waitForReadSlot(detailsLoad))
+            return;
+        if (!send(Request::Details, "details " + version.track))
+            detailsFor = version.track;
+    }
+
+    void cancelCover()
+    {
+        if (auto* pending = coverReply.data()) {
+            coverReply.clear();
+            pending->abort();
+        }
+    }
+
+    void clearDetails()
+    {
+        detailsLoad.stop();
+        detailsFor.clear();
+        sourcePage = QUrl{};
+        cancelCover();
+        if (panel) {
+            openSource->hide();
+            artwork->setPixmap(playerIcon(Glyph::Music, accent).pixmap(20, 20));
+        }
+    }
+
+    void applyDetails(const QJsonObject& state)
+    {
+        if (!panel)
+            return;
+        const auto source = capabilities.value("source").toString().toLatin1();
+        const auto page = QUrl::fromEncoded(state.value("url").toString().toUtf8(), QUrl::StrictMode);
+        const auto pageHint = linkHint(page);
+        if (page.isValid() && page.scheme() == "https" && page.userInfo().isEmpty() && page.port() == -1 &&
+            page.fragment().isEmpty() && pageHint.source == source && !source.isEmpty() && !pageHint.collection) {
+            sourcePage = page;
+            openSource->show();
+        }
+        auto cover = QUrl::fromEncoded(state.value("cover").toString().toUtf8(), QUrl::StrictMode);
+        const auto domain = source == "yun" ? ".music.126.net" : ".hdslb.com";
+        if ((source != "yun" && source != "bili") || !cover.isValid() || cover.scheme() != "https" ||
+            !cover.userInfo().isEmpty() || cover.port() != -1 || !cover.fragment().isEmpty() ||
+            !cover.host().endsWith(QLatin1String(domain), Qt::CaseInsensitive) || cover.toEncoded().size() > 360)
+            return;
+
+        if (source == "yun") {
+            auto query = QUrlQuery(cover);
+            query.removeAllQueryItems(QStringLiteral("param"));
+            query.addQueryItem(QStringLiteral("param"), QStringLiteral("128y128"));
+            cover.setQuery(query);
+        } else if (auto path = cover.path(); path.startsWith("/bfs/")) {
+            const auto suffix = path.indexOf('@');
+            if (suffix >= 0)
+                path.truncate(suffix);
+            cover.setPath(path + QStringLiteral("@160w.jpg"));
+        }
+        constexpr int MaxCoverBytes = 384 * 1024;
+        QNetworkRequest request(cover);
+        // 只向已验证的图片域名请求，不跟随跳转、不带 Cookie、不落盘。
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+        request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+        request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+        request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+        request.setTransferTimeout(4500);
+        cancelCover();
+        if (!coverNetwork)
+            coverNetwork = new QNetworkAccessManager(this);
+        auto* response = coverNetwork->get(request);
+        coverReply = response;
+        response->setReadBufferSize(MaxCoverBytes + 1);
+        if (qEnvironmentVariableIsSet("MUSICSEEK_COVER_DIAGNOSTICS"))
+            connect(response, &QNetworkReply::sslErrors, this, [](const QList<QSslError>& errors) {
+                for (const auto& error : errors)
+                    qWarning("MusicPanel cover TLS: %s", qPrintable(error.errorString()));
+            });
+        connect(response, &QIODevice::readyRead, this, [response] {
+            if (response->bytesAvailable() > MaxCoverBytes)
+                response->abort();
+        });
+        connect(response, &QNetworkReply::finished, this, [this, response] {
+            response->deleteLater();
+            if (coverReply != response)
+                return;
+            coverReply.clear();
+            if (!panel || response->error() != QNetworkReply::NoError ||
+                response->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200 ||
+                response->bytesAvailable() > MaxCoverBytes) {
+                if (qEnvironmentVariableIsSet("MUSICSEEK_COVER_DIAGNOSTICS"))
+                    qWarning("MusicPanel cover request failed: %s", qPrintable(response->errorString()));
+                return;
+            }
+            auto bytes = response->readAll();
+            QBuffer buffer(&bytes);
+            buffer.open(QIODevice::ReadOnly);
+            QImageReader reader(&buffer);
+            const QSize original = reader.size();
+            if (original.width() <= 0 || original.height() <= 0 ||
+                qint64(original.width()) * original.height() > 4 * 1024 * 1024 ||
+                qMax(original.width(), original.height()) > 4 * qint64(qMin(original.width(), original.height())))
+                return;
+            const auto scale = qBound(1.0, artwork->devicePixelRatioF(), 2.0);
+            const int edge = qRound(artwork->width() * scale);
+            const QSize square(edge, edge);
+            reader.setScaledSize(original.scaled(square, Qt::KeepAspectRatioByExpanding));
+            auto img = reader.read();
+            if (img.isNull())
+                return;
+            img = img.scaled(square, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+            QPixmap thumb(edge, edge);
+            thumb.fill(Qt::transparent);
+            {
+                QPainter painter(&thumb);
+                painter.setRenderHint(QPainter::Antialiasing);
+                QPainterPath clip;
+                clip.addRoundedRect(QRectF(0, 0, edge, edge), 6 * scale, 6 * scale);
+                painter.setClipPath(clip);
+                painter.drawImage((edge - img.width()) / 2, (edge - img.height()) / 2, img);
+            }
+            thumb.setDevicePixelRatio(scale);
+            artwork->setPixmap(thumb);
+        });
+        QTimer::singleShot(5000, response, [response] {
+            if (response->isRunning())
+                response->abort();
+        });
     }
 
     void action(const QByteArray& name, const QByteArray& args = {})
@@ -1505,7 +1777,8 @@ private:
                 PluginCommandTarget_CLIENT, targets, nullptr);
         }
         inFlight = request;
-        if (request == Request::State || request == Request::Join || request == Request::Lyrics || request == Request::Queue)
+        if (request == Request::State || request == Request::Join || request == Request::Lyrics ||
+            request == Request::Queue || request == Request::Details)
             lastReadRequest.start();
         timeout.start(request == Request::Action ? 65000 : request == Request::Queue ? 10000 :
             request == Request::Lyrics ? 6800 : RequestMs);
@@ -1560,11 +1833,13 @@ private:
         writable = false;
         capabilities = {};
         clearLyrics();
+        clearDetails();
         queueRevision.clear();
         confirmedMode.clear();
         clock.stop();
         if (panel) {
             slider->setEnabled(false);
+            queueSummary->clear();
             title->setText(message);
             value->clear();
             lengthLabel->clear();
@@ -1598,11 +1873,14 @@ private:
         renderLyrics(currentMs);
     }
 
-    QTimer discovery, poll, clock, timeout, seekRefresh, lyricLoad, queueLoad, infoResize;
+    QTimer discovery, poll, clock, timeout, seekRefresh, lyricLoad, queueLoad, detailsLoad, infoResize;
     QElapsedTimer sampled, lastReadRequest, lastNextRequest;
     uint64 connection = 0;
     anyID target = 0;
-    QByteArray targetUid, nonce;
+    QByteArray targetUid, nonce, detailsFor;
+    QUrl sourcePage;
+    QNetworkAccessManager* coverNetwork = nullptr;
+    QPointer<QNetworkReply> coverReply;
     QHash<QString, LiveSession> sessions;
     Request inFlight = Request::None;
     PlaybackVersion version, lastDrag;
@@ -1619,6 +1897,8 @@ private:
     DisclosureButton *infoButton = nullptr, *queueButton = nullptr;
     QComboBox* modeSelect = nullptr;
     QLabel *brand = nullptr, *title = nullptr, *sourceLabel = nullptr, *playbackStatus = nullptr;
+    QLabel *artwork = nullptr, *queueSummary = nullptr;
+    QPushButton* openSource = nullptr;
     QLabel *value = nullptr, *lengthLabel = nullptr, *result = nullptr;
     SeekSlider* slider = nullptr;
     SeekSlider* volume = nullptr;
@@ -1642,7 +1922,7 @@ private:
 SeekControl* control = nullptr;
 }
 
-const char* ts3plugin_name() { return "Music Seek"; }
+const char* ts3plugin_name() { return "MusicPanel"; }
 const char* ts3plugin_version() { return MUSIC_SEEK_VERSION; }
 int ts3plugin_apiVersion() { return 26; }
 const char* ts3plugin_author() { return "Plumess"; }
@@ -1664,7 +1944,7 @@ void ts3plugin_shutdown()
 }
 
 void ts3plugin_registerPluginID(const char* id) { pluginId = id; }
-const char* ts3plugin_infoTitle() { return "Music Seek"; }
+const char* ts3plugin_infoTitle() { return "MusicPanel"; }
 void ts3plugin_freeMemory(void*) {}
 
 void ts3plugin_infoData(uint64 connection, uint64 client, PluginItemType type, char** data)

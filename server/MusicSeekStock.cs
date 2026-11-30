@@ -148,13 +148,14 @@ namespace MusicSeek
                 return;
 
             var operation = parts[5];
-            bool writes = operation != "state" && operation != "lyric" && operation != "queue";
+            bool writes = operation != "state" && operation != "lyric" && operation != "queue" && operation != "details";
             var expectedParts = operation switch
             {
                 "state" => 6,
                 "seek" => 9,
                 "lyric" => 8,
                 "queue" => 8,
+                "details" => 7,
                 "pause" => 8,
                 "volume" => 8,
                 "previous" => 7,
@@ -324,6 +325,14 @@ namespace MusicSeek
                 await ReplyQueue(id, uid, nonce, args!, session!, request, allowed, media);
                 return;
             }
+            if (action == "details")
+            {
+                if (media == null || !Guid.TryParseExact(args![6], "N", out var requestedTrack) || requestedTrack != trackId)
+                    await Reply(id, uid, nonce, new { error = "unavailable" });
+                else
+                    await Reply(id, uid, nonce, new { url = media.PublicUrl(), cover = media.CoverFor(track) });
+                return;
+            }
             if (action != null && action != "state")
             {
                 var error = await ChangePlayback(request, allowed, args!, media);
@@ -363,6 +372,7 @@ namespace MusicSeek
                 next = !busy && media != null && allowed.Contains("cmd." + media.Source + ".next"),
                 mode = !busy && media != null && allowed.Contains("cmd." + media.Source + ".mode"),
                 queue = media != null && QueueCommand(allowed, media.Source) != null,
+                details = media != null,
                 volume = vol,
                 volumeMax = maxVolume,
                 adjust = !busy && allowed.Contains("cmd.volume"),
@@ -535,7 +545,7 @@ namespace MusicSeek
                 await Reply(id, uid, nonce, new { error = "unavailable" });
                 return;
             }
-            (string mode, string[] entries) result;
+            (string mode, string[] entries, string? name, int? remaining, int? index, int? total) result;
             try
             {
                 var text = await query.Execute(request, Array.Empty<ICommand>()) as string;
@@ -565,10 +575,14 @@ namespace MusicSeek
                 if (!string.IsNullOrWhiteSpace(title))
                     titles.Add(title);
             }
-            await Reply(id, uid, nonce, new { mode = result.mode, titles });
+            var name = new string((result.name ?? "").Where(c => !char.IsControl(c)).Take(48).ToArray());
+            while (Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(name, Json)) > 110)
+                name = name.Substring(0, name.Length - 1);
+            await Reply(id, uid, nonce, new { mode = result.mode, titles, name, result.remaining, result.index, result.total });
         }
 
-        private static (string mode, string[] entries) ReadQueue(string source, string text)
+        private static (string mode, string[] entries, string? name, int? remaining, int? index, int? total)
+            ReadQueue(string source, string text)
         {
             if (source == MediaLink.Bili)
             {
@@ -578,7 +592,9 @@ namespace MusicSeek
                 var entries = root.TryGetProperty("titles", out field)
                     ? field.EnumerateArray().Take(3).Select(title => title.GetString() ?? string.Empty).ToArray()
                     : Array.Empty<string>();
-                return (mode ?? string.Empty, entries);
+                int? remaining = root.TryGetProperty("remaining", out field) &&
+                    field.ValueKind == JsonValueKind.Number && field.TryGetInt32(out var count) && count >= 0 ? count : (int?)null;
+                return (mode ?? string.Empty, entries, null, remaining, null, null);
             }
             var lines = text.Split('\n');
             const string header = "当前播放模式：";
@@ -597,7 +613,12 @@ namespace MusicSeek
                 .Where(match => match.Success).Take(3)
                 .Select(match => Regex.Replace(match.Groups[1].Value, @"\[/?URL(?:=[^\]]*)?\]", "", RegexOptions.IgnoreCase))
                 .ToArray();
-            return (yunMode, yunEntries);
+            var summary = Regex.Match(text, @"^播放列表[ \t]+(?:\[URL=[^\]\r\n]+\](?<name>[^\r\n]*?)\[/URL\][ \t]*)?\[(?<index>\d{1,7})/(?<total>\d{1,7})\][ \t\r]*$",
+                RegexOptions.Multiline | RegexOptions.IgnoreCase);
+            if (summary.Success && int.TryParse(summary.Groups["index"].Value, out var index) &&
+                int.TryParse(summary.Groups["total"].Value, out var total) && total > 0 && index <= total)
+                return (yunMode, yunEntries, summary.Groups["name"].Value, null, index, total);
+            return (yunMode, yunEntries, null, null, null, null);
         }
 
         private static string? ModeResult(string source, string mode, object? result)

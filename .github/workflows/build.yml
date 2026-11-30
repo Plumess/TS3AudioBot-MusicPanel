@@ -52,7 +52,7 @@ jobs:
           python3 package_plugin.py linux-amd64 build/music_seek.so
       - uses: actions/upload-artifact@v7
         with:
-          name: Music-Seek-linux-amd64
+          name: MusicPanel-linux-amd64
           path: dist/*.ts3_plugin
           if-no-files-found: error
 
@@ -90,6 +90,6 @@ jobs:
           python package_plugin.py windows-x64 build/Release/music_seek.dll
       - uses: actions/upload-artifact@v7
         with:
-          name: Music-Seek-windows-x64
+          name: MusicPanel-windows-x64
           path: dist/*.ts3_plugin
           if-no-files-found: error

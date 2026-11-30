@@ -10,12 +10,12 @@ if(NOT TS3_SDK_INCLUDE OR NOT TS3_SDK_PLUGIN_HEADER)
     message(FATAL_ERROR "Set TS3_PLUGIN_SDK to the extracted TeamSpeak Client Plugin SDK API 26.")
 endif()
 
-find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets)
+find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Network)
 add_library(music_seek MODULE seek_plugin.cpp)
 target_compile_features(music_seek PRIVATE cxx_std_17)
 target_compile_definitions(music_seek PRIVATE MUSIC_SEEK_VERSION="${MUSIC_SEEK_VERSION}")
 target_include_directories(music_seek PRIVATE "${TS3_SDK_INCLUDE}" "${TS3_SDK_PLUGIN_HEADER}")
-target_link_libraries(music_seek PRIVATE Qt5::Widgets)
+target_link_libraries(music_seek PRIVATE Qt5::Widgets Qt5::Network)
 set_target_properties(music_seek PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN YES

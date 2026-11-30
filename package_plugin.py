@@ -35,7 +35,7 @@ def main():
 
     platform, filename = TARGETS[args.target]
     manifest = (
-        "Name = Music Seek\r\n"
+        "Name = MusicPanel\r\n"
         "Type = Plugin\r\n"
         "Author = Plumess\r\n"
         f"Version = {VERSION}\r\n"
@@ -43,7 +43,7 @@ def main():
         'Description = "Music controls on supported TeamSpeak bot profiles."\r\n'
     )
     args.output.mkdir(parents=True, exist_ok=True)
-    package = args.output / f"Music-Seek-{VERSION}-{args.target}.ts3_plugin"
+    package = args.output / f"MusicPanel-{VERSION}-{args.target}.ts3_plugin"
     member = zipfile.ZipInfo(f"plugins/{filename}")
     member.compress_type = zipfile.ZIP_DEFLATED
     member.external_attr = 0o100644 << 16

@@ -2,7 +2,7 @@
 
 ## 客户端
 
-需要 CMake 3.16+、C++17、Qt 5.15 Widgets 和 [TeamSpeak 3 插件 SDK 26](https://github.com/teamspeak/ts3client-pluginsdk/releases/tag/26)。Windows 使用 MSVC x64 和对应的 Qt MSVC 版本。
+需要 CMake 3.16+、C++17、Qt 5.15 Widgets 与 Network，以及 [TeamSpeak 3 插件 SDK 26](https://github.com/teamspeak/ts3client-pluginsdk/releases/tag/26)。Windows 使用 MSVC x64 和对应的 Qt MSVC 版本。
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTS3_PLUGIN_SDK=/path/to/sdk26 -DCMAKE_PREFIX_PATH=/path/to/Qt
