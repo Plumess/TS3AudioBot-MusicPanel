@@ -1,0 +1,95 @@
+name: Build MusicPanel
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bot:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Fetch stock TS3AudioBot references
+        run: |
+          curl -fsSL --retry 3 -o /tmp/ts3ab.zip https://github.com/Splamy/TS3AudioBot/releases/download/0.12.0/TS3AudioBot_dotnetcore3.1.zip
+          mkdir -p server/lib
+          unzip -j /tmp/ts3ab.zip TS3AudioBot.dll TSLib.dll NLog.dll -d server/lib
+      - name: Build bot module
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e DOTNET_CLI_HOME=/tmp -e XDG_DATA_HOME=/tmp \
+            -v "$PWD:/src" -w /src mcr.microsoft.com/dotnet/core/sdk:3.1 \
+            dotnet build server/MusicSeekStock.csproj -c Release -o dist/server
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MusicSeekStock
+          path: dist/server/MusicSeekStock.dll
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qtbase5-dev
+          git clone --depth 1 --branch 26 https://github.com/teamspeak/ts3client-pluginsdk.git sdk
+      - name: Build and package
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTS3_PLUGIN_SDK="$PWD/sdk"
+          cmake --build build --parallel
+          python3 package_plugin.py linux-amd64 build/music_seek.so
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Music-Seek-linux-amd64
+          path: dist/*.ts3_plugin
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2022
+    env:
+      QT_ARCHIVE: 5.15.2-0-202011130602qtbase-Windows-Windows_10-MSVC2019-Windows-Windows_10-X86_64.7z
+      QT_SHA256: e563de40230295841c2eece26e347de709edc4bf035515cc239cae3c994c9af6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          git clone --depth 1 --branch 26 https://github.com/teamspeak/ts3client-pluginsdk.git sdk
+          $qtPath = "online/qtsdkrepository/windows_x86/desktop/qt5_5152/qt.qt5.5152.win64_msvc2019_64/$env:QT_ARCHIVE"
+          curl.exe -fsSL --retry 2 --max-time 90 -o qt.7z "https://download.qt.io/$qtPath"
+          if ($LASTEXITCODE -ne 0) {
+            curl.exe -fsSL --retry 2 --max-time 90 -o qt.7z "https://www.nic.funet.fi/pub/mirrors/download.qt-project.org/$qtPath"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          if ((Get-FileHash qt.7z -Algorithm SHA256).Hash -ne $env:QT_SHA256) {
+            throw "Qt archive checksum mismatch"
+          }
+          & "$env:ProgramFiles\7-Zip\7z.exe" x qt.7z -o"qt"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build and package
+        run: |
+          $sdk = (Resolve-Path sdk).Path
+          $qt = (Resolve-Path qt/5.15.2/msvc2019_64).Path
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DTS3_PLUGIN_SDK=$sdk" "-DCMAKE_PREFIX_PATH=$qt"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python package_plugin.py windows-x64 build/Release/music_seek.dll
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Music-Seek-windows-x64
+          path: dist/*.ts3_plugin
+          if-no-files-found: error

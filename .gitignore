@@ -1,0 +1,11 @@
+/build*/
+/dist/
+/.lab/
+/sdk/
+/qt/
+/qt.7z
+/server/bin/
+/server/obj/
+/server/lib/
+__pycache__/
+CMakeUserPresets.json
