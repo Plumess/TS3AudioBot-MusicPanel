@@ -6,9 +6,7 @@
 
 [安装](#安装) · [配置](#配置) · [使用](#使用) · [排查与卸载](#排查与卸载)
 
-![MusicPanel 0.5.2 在 TeamSpeak 3 中的实拍：封面、歌词与待播](docs/player-wide.png)
-
-[同一场景的窄栏](docs/player-narrow.png) · [B 站合集待播](docs/player-bili.png)
+![MusicPanel 在 TeamSpeak 3 中的完整窗口实拍：当前曲目、进度、点歌与待播（已脱敏）](docs/player.png)
 
 ## 它装在哪里
 
