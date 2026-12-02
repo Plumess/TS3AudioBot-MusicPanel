@@ -7,7 +7,8 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parent
-VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+REPO = ROOT.parents[2]
+VERSION = (ROOT.parent / "VERSION").read_text(encoding="ascii").strip()
 TARGETS = {
     "linux-amd64": ("linux_amd64", "music_seek.so"),
     "windows-x64": ("win64", "music_seek.dll"),
@@ -27,7 +28,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=TARGETS)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--output", type=Path, default=ROOT / "dist")
+    parser.add_argument("--output", type=Path, default=REPO / "dist" / "ts3")
     args = parser.parse_args()
     binary = args.binary.read_bytes()
     if not valid_binary(args.target, binary):
@@ -49,7 +50,7 @@ def main():
     member.external_attr = 0o100644 << 16
     with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("package.ini", manifest)
-        archive.write(ROOT / "LICENSE", "LICENSE")
+        archive.write(REPO / "LICENSE", "LICENSE")
         archive.writestr(member, binary)
     print(package)
 

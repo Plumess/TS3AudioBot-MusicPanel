@@ -13,6 +13,13 @@ permissions:
 jobs:
   bot:
     runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        include:
+          - integration: teamspeak3
+            module: MusicSeekStock
+          - integration: teamspeak6
+            module: MusicPanelGateway
     steps:
       - uses: actions/checkout@v6
         with:
@@ -20,21 +27,40 @@ jobs:
       - name: Fetch stock TS3AudioBot references
         run: |
           curl -fsSL --retry 3 -o /tmp/ts3ab.zip https://github.com/Splamy/TS3AudioBot/releases/download/0.12.0/TS3AudioBot_dotnetcore3.1.zip
-          mkdir -p server/lib
-          unzip -j /tmp/ts3ab.zip TS3AudioBot.dll TSLib.dll NLog.dll -d server/lib
+          mkdir -p build/bot-lib
+          unzip -j /tmp/ts3ab.zip TS3AudioBot.dll TSLib.dll NLog.dll -d build/bot-lib
       - name: Build bot module
+        env:
+          INTEGRATION: ${{ matrix.integration }}
+          MODULE: ${{ matrix.module }}
         run: |
           docker run --rm --user "$(id -u):$(id -g)" \
             -e DOTNET_CLI_HOME=/tmp -e XDG_DATA_HOME=/tmp \
             -v "$PWD:/src" -w /src mcr.microsoft.com/dotnet/core/sdk:3.1 \
-            dotnet build server/MusicSeekStock.csproj -c Release -o dist/server
+            dotnet build "integrations/$INTEGRATION/bot-plugin/$MODULE.csproj" \
+              -p:TS3AudioBotLib=/src/build/bot-lib -c Release -o dist/server
       - uses: actions/upload-artifact@v7
         with:
-          name: MusicSeekStock
-          path: dist/server/MusicSeekStock.dll
+          name: ${{ matrix.module }}
+          path: dist/server/${{ matrix.module }}.dll
           if-no-files-found: error
 
-  linux:
+  ts6-gateway:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          python3 integrations/teamspeak6/gateway/package_gateway.py
+          python3 -m zipfile -t dist/server/MusicPanel-TS6-Gateway.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MusicPanel-TS6-Gateway
+          path: dist/server/MusicPanel-TS6-Gateway.zip
+          if-no-files-found: error
+
+  ts3-linux:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v6
@@ -47,16 +73,16 @@ jobs:
           git clone --depth 1 --branch 26 https://github.com/teamspeak/ts3client-pluginsdk.git sdk
       - name: Build and package
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTS3_PLUGIN_SDK="$PWD/sdk"
+          cmake -S integrations/teamspeak3/client -B build -DCMAKE_BUILD_TYPE=Release -DTS3_PLUGIN_SDK="$PWD/sdk"
           cmake --build build --parallel
-          python3 package_plugin.py linux-amd64 build/music_seek.so
+          python3 integrations/teamspeak3/client/package_plugin.py linux-amd64 build/music_seek.so
       - uses: actions/upload-artifact@v7
         with:
           name: MusicPanel-linux-amd64
-          path: dist/*.ts3_plugin
+          path: dist/ts3/*.ts3_plugin
           if-no-files-found: error
 
-  windows:
+  ts3-windows:
     runs-on: windows-2022
     env:
       QT_ARCHIVE: 5.15.2-0-202011130602qtbase-Windows-Windows_10-MSVC2019-Windows-Windows_10-X86_64.7z
@@ -83,13 +109,105 @@ jobs:
         run: |
           $sdk = (Resolve-Path sdk).Path
           $qt = (Resolve-Path qt/5.15.2/msvc2019_64).Path
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DTS3_PLUGIN_SDK=$sdk" "-DCMAKE_PREFIX_PATH=$qt"
+          cmake -S integrations/teamspeak3/client -B build -G "Visual Studio 17 2022" -A x64 "-DTS3_PLUGIN_SDK=$sdk" "-DCMAKE_PREFIX_PATH=$qt"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --config Release --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python package_plugin.py windows-x64 build/Release/music_seek.dll
+          python integrations/teamspeak3/client/package_plugin.py windows-x64 build/Release/music_seek.dll
       - uses: actions/upload-artifact@v7
         with:
           name: MusicPanel-windows-x64
-          path: dist/*.ts3_plugin
+          path: dist/ts3/*.ts3_plugin
           if-no-files-found: error
+
+  ts6-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 integrations/teamspeak6/desktop/package_linux.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MusicPanel-TS6-Linux
+          path: dist/ts6/*.zip
+          if-no-files-found: error
+
+  ts6-windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-gobject
+            mingw-w64-ucrt-x86_64-python-websockets
+            mingw-w64-ucrt-x86_64-gtk3
+            mingw-w64-ucrt-x86_64-librsvg
+            mingw-w64-ucrt-x86_64-adwaita-icon-theme
+      - name: Build installer
+        run: |
+          mkdir -p build
+          cp -a /ucrt64 build/windows-runtime
+          pacman -Q | awk '$1 ~ /^mingw-w64-ucrt-x86_64-/' > build/windows-packages.txt
+          pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-imagemagick mingw-w64-ucrt-x86_64-nsis
+          python integrations/teamspeak6/installer/windows/build.py --ucrt64 build/windows-runtime \
+            --packages build/windows-packages.txt --package-db "$(cygpath -am /var/lib/pacman/local)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MusicPanel-TS6-Windows
+          path: |
+            dist/ts6/*.exe
+            dist/ts6/*-runtime-sources.txt
+          if-no-files-found: error
+
+  release-assets:
+    runs-on: ubuntu-22.04
+    needs: [bot, ts3-linux, ts3-windows, ts6-gateway, ts6-linux, ts6-windows]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist/release
+          merge-multiple: true
+      - name: Verify and checksum release assets
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          args=()
+          if [[ "$REF_TYPE" == tag ]]; then args+=(--tag "$REF_NAME"); fi
+          python3 scripts/prepare-release.py dist/release "${args[@]}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MusicPanel-release-assets
+          path: dist/release/
+          if-no-files-found: error
+
+  release-draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'Plumess/TS3AudioBot-MusicPanel'
+    runs-on: ubuntu-22.04
+    needs: release-assets
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: MusicPanel-release-assets
+          path: dist/release
+      - name: Create a release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/release/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --title "MusicPanel $GITHUB_REF_NAME" --generate-notes

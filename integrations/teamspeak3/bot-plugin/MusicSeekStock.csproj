@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <Nullable>enable</Nullable>
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../VERSION').Trim())</Version>
+    <TS3AudioBotLib Condition="'$(TS3AudioBotLib)' == ''">lib</TS3AudioBotLib>
+    <AssemblyName>MusicSeekStock</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../libs/ts3audiobot/MediaLink.cs" Link="MediaLink.cs" />
+    <Reference Include="TS3AudioBot" HintPath="$(TS3AudioBotLib)/TS3AudioBot.dll" Private="false" />
+    <Reference Include="TSLib" HintPath="$(TS3AudioBotLib)/TSLib.dll" Private="false" />
+    <Reference Include="NLog" HintPath="$(TS3AudioBotLib)/NLog.dll" Private="false" />
+  </ItemGroup>
+</Project>
