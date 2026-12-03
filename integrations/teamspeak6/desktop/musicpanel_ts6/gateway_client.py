@@ -17,6 +17,10 @@ class DeviceExpired(BotError):
     pass
 
 
+class QueueChanged(BotError):
+    pass
+
+
 def exchange_proof(origin, proof, pin=None, device=None):
     data = {"proof": proof}
     if device is not None:
@@ -59,6 +63,7 @@ MESSAGES = {
     "read_only": "当前授权只能查看",
     "invalid_link": "当前操作不支持这个链接",
     "track_changed": "当前曲目已变化，请重新操作",
+    "queue_changed": "播放列表已更新，请重新选择曲目",
     "busy": "机器人正在处理上一条命令",
     "unavailable": "网关或机器人暂时不可用",
     "invalid": "请求参数无效",
@@ -102,6 +107,8 @@ class RemoteBot:
                 self.ready_until = 0.0
             code = result.get("error")
             info = result.get("message") if code == "robot" else None
+            if code == "queue_changed":
+                raise QueueChanged(MESSAGES[code])
             raise BotError(info or MESSAGES.get(code, "网关拒绝了请求"))
         return result
 
@@ -127,6 +134,12 @@ class RemoteBot:
 
     def state(self, read_queue=False):
         return self.action("state", {"queue": read_queue})
+
+    def queue_page(self, offset, revision):
+        return self.action("queue", {"offset": offset, "revision": revision})
+
+    def queue_edit(self, action, revision, entry):
+        return self.action("queue-edit", {"action": action, "revision": revision, "entry": entry})
 
     def command(self, name, timeout=12):
         if name in ("yun.next", "bili.next"):

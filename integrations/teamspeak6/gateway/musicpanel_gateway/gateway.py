@@ -20,14 +20,14 @@ import time
 
 from musicpanel_protocol import BotError
 from musicpanel_protocol.media import link_hint
-from .bot import SocketBot
+from .bot import QUEUE_PAGE_SIZE, QUEUE_REVISION, SocketBot
 from .metadata import Metadata, cover_url
 from .roster import UID
 
 
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 PROOF = re.compile(rf"([0-9a-f]{{32}})\.({UID.pattern})\.({UID.pattern})\.({UID.pattern})\.([1-9][0-9]{{0,19}})\.([0-9]{{10}})\.([01])\.([0-9a-f]{{64}})")
-READ = {"status", "state", "details"}
+READ = {"status", "state", "details", "queue"}
 
 
 class Rejected(Exception):
@@ -217,11 +217,42 @@ class Gateway:
                 data["lyrics_available"] = bool(data.pop("song_id", None) and data.get("source") == "yun"
                                                 and self.metadata.lyrics_api)
                 return {**data, "key": self.track_id(data.get("key")), "control": bool(controls)}
+            if route == "queue":
+                return self.queue_page(body)
+            if route == "queue-edit":
+                self.queue_edit(body)
+                return {"ok": True}
             self.bot.checked_state()
             self.action(route, body)
             return {"ok": True}
         finally:
             self.bot_lock.release()
+
+    def queue_page(self, body):
+        offset, revision = body.get("offset"), body.get("revision")
+        if (set(body) != {"offset", "revision"} or type(offset) is not int
+                or not 0 < offset < 2**31 or offset % QUEUE_PAGE_SIZE
+                or not isinstance(revision, str) or not QUEUE_REVISION.fullmatch(revision)):
+            raise Rejected(400, "invalid")
+        if self.bot.song().get("source") != "yun":
+            raise Rejected(409, "queue_changed")
+        page = self.bot.queue_page(offset)
+        if page["revision"] != revision:
+            raise Rejected(409, "queue_changed")
+        return page
+
+    def queue_edit(self, body):
+        action, revision, entry = (body.get(name) for name in ("action", "revision", "entry"))
+        if (set(body) != {"action", "revision", "entry"} or action not in ("next", "remove")
+                or not all(isinstance(value, str) and QUEUE_REVISION.fullmatch(value) for value in (revision, entry))):
+            raise Rejected(400, "invalid")
+        if self.bot.song().get("source") != "yun":
+            raise Rejected(409, "queue_changed")
+        result = self.bot.command("yun.paneledit", action, revision, entry)
+        if result == "queue_changed":
+            raise Rejected(409, "queue_changed")
+        if result != "ok":
+            raise BotError("机器人未确认待播修改")
 
     def details(self, auth, body):
         if (set(body) != {"key", "cover", "lyrics"} or not isinstance(body["key"], str)
@@ -313,7 +344,7 @@ class Gateway:
             raise Rejected(404, "unknown_route")
 
 
-ROUTES = READ | {"auto-pair", "resume", "request", "seek", "volume", "mode", "next", "pause", "previous"}
+ROUTES = READ | {"auto-pair", "resume", "request", "seek", "volume", "mode", "next", "pause", "previous", "queue-edit"}
 
 
 class Handler(BaseHTTPRequestHandler):

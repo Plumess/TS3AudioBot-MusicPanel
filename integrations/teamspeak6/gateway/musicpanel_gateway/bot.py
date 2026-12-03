@@ -16,10 +16,12 @@ from musicpanel_protocol import BotError
 
 COMMANDS = {
     "volume", "ts6panel.state", "ts6panel.pause", "ts6panel.seek",
-    "yun.play", "yun.add", "yun.list", "yun.next", "yun.mode",
+    "yun.play", "yun.add", "yun.list", "yun.panelqueue", "yun.paneledit", "yun.next", "yun.mode",
     "bili.play", "bili.list", "bili.queue", "bili.next", "bili.mode", "bili.shuffle",
 }
 YUN_MODES = ("顺序播放", "顺序循环", "随机播放", "随机循环")
+QUEUE_PAGE_SIZE = 6
+QUEUE_REVISION = re.compile(r"[0-9a-f]{32}")
 
 
 def audio_source(url):
@@ -52,9 +54,33 @@ def queue_value(source, value):
     mode = YUN_MODES.index(mode_text) if mode_text in YUN_MODES else -1
     titles = [re.sub(r"\[/?URL(?:=[^\]\r\n]*)?\]", "", item, flags=re.I)
               for item in re.findall(r"^\d{1,2}:[ \t]+(.+)$", value, re.M)]
-    counts = re.search(r"^播放列表[^\r\n]*\[(\d+)/(\d+)\][ \t\r]*$", value, re.M)
-    remaining = max(len(titles), int(counts[2]) - int(counts[1])) if counts else len(titles)
-    return mode, titles[:3], remaining
+    counts = re.search(r"^播放列表[^\r\n]*\[\d+/(\d+)\][ \t\r]*$", value, re.M)
+    total = int(counts[1]) if counts else (0 if value.strip() == "播放列表为空" else None)
+    return mode, titles[:3], total
+
+
+def yun_queue_page(value, offset):
+    page = json.loads(value)
+    if not isinstance(page, dict):
+        raise ValueError("Invalid queue page")
+    mode, total, start, titles, revision = (page.get(name) for name in ("mode", "total", "offset", "titles", "revision"))
+    ids = page.get("ids")
+    if (type(mode) is not int or mode not in range(len(YUN_MODES))
+            or type(total) is not int or not 0 <= total <= 2**31 - 1
+            or type(start) is not int or start != offset
+            or not isinstance(titles, list) or len(titles) != min(QUEUE_PAGE_SIZE, max(0, total - offset))
+            or not all(isinstance(title, str) for title in titles)
+            or not isinstance(revision, str) or not QUEUE_REVISION.fullmatch(revision)):
+        raise ValueError("Invalid queue page")
+    if ids is not None and (not isinstance(ids, list) or len(ids) != len(titles)
+                            or not all(isinstance(entry, str) and QUEUE_REVISION.fullmatch(entry) for entry in ids)
+                            or len(set(ids)) != len(ids)):
+        raise ValueError("Invalid queue entry IDs")
+    result = {"mode": mode, "total": total, "offset": offset, "titles": [title[:256] for title in titles],
+              "revision": revision}
+    if ids is not None:
+        result["ids"] = ids
+    return result
 
 
 class SocketBot:
@@ -167,10 +193,24 @@ class SocketBot:
         if read_queue and data.get("source") in ("yun", "bili"):
             source = data["source"]
             try:
-                data["queue"] = queue_value(source, self.command("yun.list" if source == "yun" else "bili.queue"))
+                if source == "yun":
+                    try:
+                        page = self.queue_page(0)
+                    except BotError:
+                        data["queue"] = queue_value(source, self.command("yun.list"))
+                    else:
+                        data["queue"] = page["mode"], page["titles"], page["total"]
+                        data["queue_revision"] = page["revision"]
+                        if "ids" in page:
+                            data["queue_ids"] = page["ids"]
+                else:
+                    data["queue"] = queue_value(source, self.command("bili.queue"))
             except (BotError, ValueError, TypeError, OSError):
                 data["queue"] = None
         return data
+
+    def queue_page(self, offset):
+        return yun_queue_page(self.command("yun.panelqueue", offset), offset)
 
     def link(self, source, kind, url, action):
         if source not in ("yun", "bili") or audio_source(url) != source:

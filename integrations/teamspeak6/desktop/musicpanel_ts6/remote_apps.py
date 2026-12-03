@@ -33,7 +33,8 @@ REFRESH_EVENTS = {
     "connectionStatusChanged", "currentConnectionChanged", "currentConnectionIdChanged",
     "serverPropertiesUpdated", "channelsSubscribed",
 }
-ACTIONS = {"state", "command", "link", "seek", "pause", "details", "adjust", "change_mode", "previous"}
+ACTIONS = {"state", "queue_page", "queue_edit", "command", "link", "seek", "pause", "details", "adjust",
+           "change_mode", "previous"}
 
 
 @dataclass(frozen=True)

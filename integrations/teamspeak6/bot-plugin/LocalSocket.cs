@@ -169,7 +169,7 @@ namespace MusicPanel.Ts6
             try
             {
                 var args = root.GetProperty("args").EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
-                bool read = action == "ts6panel.state" || action == "yun.list" || action == "bili.queue"
+                bool read = action == "ts6panel.state" || action == "yun.list" || action == "yun.panelqueue" || action == "bili.queue"
                     || (action == "volume" && args.Length == 0);
                 if (!read && !allowed.Contains(PairRights[1]))
                     return new { error = "read_only" };
@@ -186,7 +186,8 @@ namespace MusicPanel.Ts6
 
         private async Task<object?> ExecutePanelCommand(string? action, string[] args, ClientCall caller)
         {
-            if (args.Length > 2 || args.Any(item => item.Length > 380 || item.Any(char.IsControl)))
+            if (args.Length > (action == "yun.paneledit" ? 3 : 2)
+                || args.Any(item => item.Length > 380 || item.Any(char.IsControl)))
                 throw new ArgumentException();
             if (action == "ts6panel.state" && args.Length == 0)
                 return State();
@@ -210,7 +211,18 @@ namespace MusicPanel.Ts6
             string source = parts[0], command = parts[1];
             var currentSource = MediaLink.FromTrack(Observe())?.Source;
             string? argument = args.Length == 1 ? args[0] : null;
-            if (command == "next" || action == "yun.list" || action == "bili.queue")
+            if (action == "yun.paneledit")
+            {
+                if (source != currentSource || args.Length != 3 || (args[0] != "next" && args[0] != "remove")
+                    || !Regex.IsMatch(args[1], @"\A[0-9a-f]{32}\z") || !Regex.IsMatch(args[2], @"\A[0-9a-f]{32}\z"))
+                    throw new ArgumentException();
+            }
+            else if (action == "yun.panelqueue")
+            {
+                if (source != currentSource || argument == null || !ParseNumber(argument, int.MaxValue, out _))
+                    throw new ArgumentException();
+            }
+            else if (command == "next" || action == "yun.list" || action == "bili.queue")
             {
                 if (args.Length != 0 || source != currentSource)
                     throw new ArgumentException();
@@ -237,8 +249,9 @@ namespace MusicPanel.Ts6
             context.AddModule(caller);
             context.AddModule<InvokerData>(caller);
             context.AddModule(new CallerInfo(true) { CommandComplexityMax = config.Commands.CommandComplexity.Value });
-            return await entry.Execute(context, argument == null ? Array.Empty<ICommand>() :
-                new ICommand[] { new ResultCommand(argument) });
+            var commandArgs = action == "yun.paneledit" ? args.Select(value => (ICommand)new ResultCommand(value)).ToArray()
+                : argument == null ? Array.Empty<ICommand>() : new ICommand[] { new ResultCommand(argument) };
+            return await entry.Execute(context, commandArgs);
         }
 
         private static bool ParseNumber(string value, int maximum, out int result) =>

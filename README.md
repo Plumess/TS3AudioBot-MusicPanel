@@ -89,7 +89,7 @@
 | **网易云音乐** | 单曲、歌单、专辑，支持原样粘贴分享链接 | 播放网易云时，可把单曲设为「下一首播放」。支持顺序、循环和随机模式 |
 | **哔哩哔哩** | 公开视频、短链、公开收藏夹、合集和系列；视频可带 `?p=2` | 列表可顺序或随机播放 |
 
-机器人按需安装 [云音乐插件](https://github.com/577fkj/TS3AudioBot-CloudMusic-plugin) 或 [BiliAudio](https://github.com/Plumess/TS3AudioBot-BiliAudio)。B 站封面和待播需要 **BiliAudio v0.2.0 或更新版本**；网易云歌词依赖可用的歌词 API。面板最多预览三首待播。频道音量影响所有人，个人收听音量在 TeamSpeak 里调。
+机器人按需安装 [云音乐插件](https://github.com/577fkj/TS3AudioBot-CloudMusic-plugin) 或 [BiliAudio](https://github.com/Plumess/TS3AudioBot-BiliAudio)。B 站封面和待播需要 **BiliAudio v0.2.0 或更新版本**；网易云歌词依赖可用的歌词 API。TS3 和 B 站预览前三首；TS6 的网易云可在[支持分页的机器人](docs/ts6-server.md#网易云完整待播)上滚动查看完整列表。频道音量影响所有人，个人收听音量在 TeamSpeak 里调。
 
 ## 构建与目录
 

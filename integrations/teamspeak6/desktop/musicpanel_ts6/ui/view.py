@@ -10,6 +10,7 @@ import re
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 from musicpanel_protocol import BotError
 from musicpanel_protocol.media import link_hint
+from ..gateway_client import QueueChanged
 from ..windowing.layout import FLOAT_MAX, FLOAT_MIN, FLOAT_WIDTH, PLAYER_TITLE
 
 
@@ -18,6 +19,8 @@ MODES = {
     "yun": ("顺序播放", "顺序循环", "随机播放", "随机循环"),
     "bili": ("顺序播放", "随机播放"),
 }
+QUEUE_VISIBLE_ROWS = 6
+QUEUE_ROW_HEIGHT = 24
 STYLE = b"""
 window.music-panel { background: #ebebeb; color: #222c38; border: 1px solid #b8bec8; }
 .music-panel.player { font-size: 14px; }
@@ -103,6 +106,9 @@ window.music-panel.panel-dark { background: #222a3c; color: #edf5ff; border-colo
 .music-panel.player button.primary { border-radius: 24px; }
 .music-panel.player button.request-action {
     min-height: 30px; padding-left: 12px; padding-right: 12px; border-radius: 22px;
+}
+.music-panel.player button.queue-edit {
+    min-height: 16px; min-width: 16px; padding: 1px 3px;
 }
 .music-panel.player button.primary:not(:disabled) {
     background-image: linear-gradient(to right, #88a2fa, #658bda);
@@ -240,6 +246,12 @@ class PlayerView(Gtk.Box):
         self.live_generation = None
         self.display_generation = None
         self.live_queue = None
+        self.queue_revision = None
+        self.queue_pending = False
+        self.queue_titles = []
+        self.queue_ids = []
+        self.queue_rows = []
+        self.queue_visible_rows = QUEUE_VISIBLE_ROWS
         self.drag_key = None
         self.track = IDLE
         self.selected_source = "yun"
@@ -368,8 +380,18 @@ class PlayerView(Gtk.Box):
         self.mode_caption = label("播放模式", "meta")
         mode_row.pack_end(self.mode_caption, False, False, 0)
         self.queue_body.pack_start(mode_row, False, False, 0)
-        self.queue_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-        self.queue_body.pack_start(self.queue_list, False, False, 0)
+        self.queue_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.queue_more = Gtk.Button(label="加载更多")
+        self.queue_more.get_style_context().add_class("flat")
+        self.queue_more.set_no_show_all(True)
+        self.queue_more.connect("clicked", lambda _: self.request_queue_page())
+        self.queue_list.pack_end(self.queue_more, False, False, 0)
+        self.queue_scroll = Gtk.ScrolledWindow()
+        self.queue_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.queue_scroll.get_accessible().set_name("待播曲目")
+        self.queue_scroll.add(self.queue_list)
+        self.queue_scroll.get_vadjustment().connect("value-changed", self.scroll_queue)
+        self.queue_body.pack_start(self.queue_scroll, False, False, 0)
         self.pack_start(self.queue_body, False, False, 0)
 
         self.progress.connect("value-changed", self.update_time)
@@ -443,6 +465,9 @@ class PlayerView(Gtk.Box):
                 return GLib.SOURCE_REMOVE
             try:
                 sample = future.result()
+            except QueueChanged as err:
+                self.show_result(str(err))
+                self.request_live()
             except BotError as err:
                 self.show_result(str(err), transient=not work)
             except (OSError, ValueError, TypeError, KeyError):
@@ -472,6 +497,7 @@ class PlayerView(Gtk.Box):
         old = self.track
         source = sample.get("source", "")
         changed = self.live_state.get("key") != sample.get("key")
+        controls_changed = self.live_state.get("control") != sample.get("control")
         self.live_state = sample
         if changed:
             self.cover_image = None
@@ -495,18 +521,36 @@ class PlayerView(Gtk.Box):
             self.update_time()
         if "queue" in sample or old.source != source:
             new_queue = sample.get("queue")
-            if new_queue != self.live_queue or old.source != source:
+            revision = sample.get("queue_revision") if new_queue else None
+            head = list(new_queue[1]) if new_queue else []
+            ids = sample.get("queue_ids") if revision else None
+            ids = ids if isinstance(ids, list) and len(ids) == len(head) else [None] * len(head)
+            if (old.source != source or revision != self.queue_revision or new_queue != self.live_queue
+                    or ids != self.queue_ids[:len(head)]):
+                if revision is not None and revision == self.queue_revision and old.source == source:
+                    self.queue_titles[:len(head)] = head
+                    self.queue_ids[:len(head)] = ids
+                else:
+                    self.queue_titles = head
+                    self.queue_ids = list(ids)
+                    self.queue_scroll.get_vadjustment().set_value(0)
+                    if not self.queue_pending:
+                        self.queue_more.set_label("加载更多")
                 self.live_queue = new_queue
+                self.queue_revision = revision
                 self.render_queue()
         writable = bool(sample.get("control"))
         self.progress.set_sensitive(writable and bool(sample.get("key") and self.track.duration > 0))
         self.pause.set_sensitive(writable and bool(sample.get("key")))
         self.previous.set_sensitive(writable and bool(sample.get("previous")))
-        self.next.set_sensitive(writable and source in SOURCES and (self.live_queue is None or self.live_queue[2] > 0))
+        self.next.set_sensitive(writable and source in SOURCES and (self.live_queue is None or self.live_queue[2] != 0))
         self.volume.set_sensitive(writable)
         self.mode.set_sensitive(writable and bool(self.live_queue and self.live_queue[0] >= 0))
+        if controls_changed:
+            self.update_queue_editors()
         self.render_source()
         self.request_media()
+        self.fill_queue_viewport()
 
     def toggle_lyrics(self, _button):
         self.update_lyrics()
@@ -616,6 +660,22 @@ class PlayerView(Gtk.Box):
     def px(self, size):
         return round(size * self.density)
 
+    def fit_queue(self, height):
+        if self.closed:
+            return
+        extra = max(0, height - self.px(FLOAT_MIN[1]))
+        self.queue_visible_rows = QUEUE_VISIBLE_ROWS + extra // self.px(QUEUE_ROW_HEIGHT)
+        self.size_queue_viewport()
+        self.fill_queue_viewport()
+
+    def size_queue_viewport(self):
+        rows = min(self.queue_visible_rows, len(self.queue_titles) + int(self.has_more_queue()))
+        self.queue_scroll.set_size_request(-1, rows * self.px(QUEUE_ROW_HEIGHT))
+
+    def fill_queue_viewport(self):
+        if len(self.queue_titles) < self.queue_visible_rows and self.queue_more.get_label() == "加载更多":
+            self.request_queue_page()
+
     def set_density(self, density, width):
         self.density = density
         self.layout = None
@@ -626,6 +686,10 @@ class PlayerView(Gtk.Box):
         self.set_margin_top(self.px(15))
         self.set_margin_bottom(self.px(16))
         self.cover.set_size_request(self.px(52), self.px(52))
+        self.fit_queue(self.get_toplevel().get_allocated_height())
+        for row in self.queue_rows:
+            row.set_size_request(-1, self.px(QUEUE_ROW_HEIGHT))
+            row.editor.get_image().set_pixel_size(self.px(15))
         self.lyrics.set_border_width(self.px(9))
         for button in (*self.transport.get_children(), self.play, self.add_next, self.shuffle):
             button.get_image().set_pixel_size(self.px(18))
@@ -773,18 +837,159 @@ class PlayerView(Gtk.Box):
         self.updating_mode = False
         self.queue_toggle.heading.set_text("接下来  ·  " + SOURCES[source] if source in SOURCES else "接下来")
         self.queue_body.set_visible(self.queue_toggle.get_active())
-        self.count.set_text(f"{live[2]} 首待播" if live else "尚未读取待播")
-        self.render_queue_titles(live[1] if live else [])
+        total = live[2] if live else None
+        if not live:
+            summary = "尚未读取待播"
+        elif total is None:
+            summary = f"预览 {len(self.queue_titles)} 首" if self.queue_titles else "待播数量未知"
+        else:
+            summary = f"循环列表 {total} 首" if source == "yun" and live[0] in (1, 3) else f"{total} 首待播"
+            if not self.queue_revision and 0 < len(self.queue_titles) < total:
+                summary += f" · 预览前 {len(self.queue_titles)} 首"
+        self.count.set_text(summary)
+        self.count.set_tooltip_text(summary)
+        self.render_queue_titles()
 
-    def render_queue_titles(self, titles):
-        for child in self.queue_list.get_children():
-            child.destroy()
-        for i, title in enumerate(titles[:3], 1):
-            row = label(f"{i}.  {title}")
-            row.set_ellipsize(Pango.EllipsizeMode.END)
-            row.set_max_width_chars(29)
-            self.queue_list.pack_start(row, False, False, 0)
-            row.show()
+    def render_queue_titles(self):
+        while len(self.queue_rows) > len(self.queue_titles):
+            self.queue_rows.pop().destroy()
+        for index, title in enumerate(self.queue_titles):
+            if index == len(self.queue_rows):
+                row = self.queue_row(index)
+                self.queue_list.pack_start(row, False, False, 0)
+                self.queue_rows.append(row)
+                row.show()
+            row = self.queue_rows[index]
+            row.heading.set_text(f"{index + 1}.  {title}")
+            row.set_tooltip_text(title)
+        self.update_queue_editors()
+        more = self.has_more_queue()
+        self.queue_more.set_visible(more)
+        self.queue_scroll.set_visible(bool(self.queue_titles) or more)
+        self.size_queue_viewport()
+
+    def queue_row(self, index):
+        row = Gtk.EventBox(visible_window=False)
+        row.set_size_request(-1, self.px(QUEUE_ROW_HEIGHT))
+        items = Gtk.Box(spacing=self.px(4))
+        row.heading = label()
+        row.heading.set_ellipsize(Pango.EllipsizeMode.END)
+        row.heading.set_max_width_chars(29)
+        items.pack_start(row.heading, True, True, 0)
+        button = row.editor = Gtk.Button(image=icon("view-more-symbolic", self.px(15)))
+        button.get_style_context().add_class("flat")
+        button.get_style_context().add_class("queue-edit")
+        button.get_accessible().set_name("编辑待播")
+        button.set_tooltip_text("编辑待播")
+        button.set_no_show_all(True)
+        button.set_opacity(0)
+        items.pack_end(button, False, False, 0)
+        row.add(items)
+        row.hovered = False
+
+        def update():
+            button.set_opacity(1 if row.hovered or button.has_focus() else 0)
+
+        def hover(_widget, event, active):
+            if event.detail != Gdk.NotifyType.INFERIOR:
+                row.hovered = active
+                update()
+            return False
+
+        def context_menu(_widget, event):
+            return event.button == 3 and self.open_queue_menu(index, button, event)
+
+        row.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK | Gdk.EventMask.BUTTON_PRESS_MASK)
+        row.connect("enter-notify-event", hover, True)
+        row.connect("leave-notify-event", hover, False)
+        row.connect("button-press-event", context_menu)
+        button.connect("notify::has-focus", lambda *_: update())
+        button.connect("clicked", lambda *_: self.open_queue_menu(index, button, Gtk.get_current_event()))
+        items.show_all()
+        return row
+
+    def update_queue_editors(self):
+        editable = self.track.source == "yun" and self.queue_revision and self.live_state.get("control")
+        for index, row in enumerate(self.queue_rows):
+            row.editor.set_visible(bool(editable and self.queue_ids[index]))
+
+    def open_queue_menu(self, index, button, event):
+        if not button.get_visible() or self.action_pending or index >= len(self.queue_ids):
+            return False
+        entry, revision, generation = self.queue_ids[index], self.queue_revision, self.live_generation
+        menu = Gtk.Menu()
+        menu.attach_to_widget(button, None)
+        for action, caption in (("next", "移到下一首"), ("remove", "从列表移除")):
+            item = Gtk.MenuItem(label=caption)
+            item.set_sensitive(action != "next" or index != 0)
+            item.connect("activate", lambda _, choice=action: self.edit_queue(choice, revision, entry, generation))
+            menu.append(item)
+        menu.connect("selection-done", lambda widget: widget.destroy())
+        menu.show_all()
+        if event and event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
+            menu.popup_at_pointer(event)
+        else:
+            menu.popup_at_widget(button, Gdk.Gravity.SOUTH_EAST, Gdk.Gravity.NORTH_EAST, event)
+        return True
+
+    def edit_queue(self, action, revision, entry, generation):
+        if (generation != self.live_generation or revision != self.queue_revision or not entry
+                or not self.live_state.get("control") or self.track.source != "yun"):
+            self.show_result("播放列表已更新，请重新选择曲目")
+            self.request_live()
+            return
+        feedback = "已移到下一首" if action == "next" else "已从待播移除"
+        self.request_live(lambda: self.backend.queue_edit(action, revision, entry), feedback)
+
+    def has_more_queue(self):
+        return bool(self.queue_revision and self.live_queue and len(self.queue_titles) < self.live_queue[2])
+
+    def scroll_queue(self, adjustment):
+        value = adjustment.get_value()
+        if value > 0 and value + adjustment.get_page_size() >= adjustment.get_upper() - self.px(QUEUE_ROW_HEIGHT):
+            if self.queue_more.get_label() == "加载更多":
+                self.request_queue_page()
+
+    def request_queue_page(self):
+        generation = getattr(self.backend, "generation", 0)
+        if (self.closed or not self.queue_toggle.get_active() or self.queue_pending or self.action_pending
+                or not self.has_more_queue() or generation != self.live_generation or not self.backend.allowed()):
+            return
+        revision, offset = self.queue_revision, len(self.queue_titles)
+        scope = getattr(self.backend, "scope", nullcontext)()
+        self.queue_pending = True
+        self.queue_more.set_sensitive(False)
+        self.queue_more.set_label("正在加载…")
+
+        def run():
+            with scope:
+                return self.backend.queue_page(offset, revision)
+
+        def done(future):
+            if self.closed:
+                return GLib.SOURCE_REMOVE
+            self.queue_pending = False
+            self.queue_more.set_sensitive(True)
+            self.queue_more.set_label("加载更多")
+            if revision == self.queue_revision and generation == getattr(self.backend, "generation", 0):
+                try:
+                    page = future.result()
+                    titles = page["titles"]
+                    ids = page.get("ids")
+                    if (page["revision"] != revision or page["offset"] != offset or offset != len(self.queue_titles)
+                            or page["total"] != self.live_queue[2] or not isinstance(titles, list)
+                            or not 0 < len(titles) <= QUEUE_VISIBLE_ROWS or not all(isinstance(title, str) for title in titles)
+                            or (ids is not None and (not isinstance(ids, list) or len(ids) != len(titles)))):
+                        raise ValueError("Invalid queue page")
+                except (BotError, OSError, ValueError, TypeError, KeyError):
+                    self.queue_more.set_label("重试加载")
+                else:
+                    self.queue_titles.extend(titles)
+                    self.queue_ids.extend(ids if ids is not None else [None] * len(titles))
+                    self.render_queue_titles()
+            return GLib.SOURCE_REMOVE
+
+        self.worker.submit(run).add_done_callback(lambda future: GLib.idle_add(done, future))
 
     @staticmethod
     def clock(seconds):
@@ -1077,4 +1282,5 @@ def build_window(backend, close, keypress):
     window.add(shell)
     set_player_density(window, view, 1, FLOAT_WIDTH)
     scroller.connect("size-allocate", lambda _w, area: view.adapt(area.width))
+    window.connect("size-allocate", lambda _w, area: GLib.idle_add(view.fit_queue, area.height))
     return window, view

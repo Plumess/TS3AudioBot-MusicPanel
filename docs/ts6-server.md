@@ -13,6 +13,12 @@ TeamSpeak 6 + MusicPanel → HTTPS → 本机网关 → Unix 套接字 → TS3Au
 3. **放通入口。** 根据部署环境，在主机防火墙、云安全组或路由器上放行或转发 **`18443/TCP`** 到网关主机。端口冲突时，用 `--gateway-port` 指定网关监听端口；外部端口和本机端口不同时，把带外部端口的地址交给向导。
 4. **[登记机器人](#登记机器人)**，然后从玩家网络打开 TS6 和 MusicPanel 试一次。
 
+## 网易云完整待播
+
+已有部署请用向导升级 TS6 机器人模块和 HTTPS 网关，并让玩家更新桌面端。现有云音乐插件仍可显示真实总数和三首预览。完整滚动和编辑需要安装 [CloudMusic 的 MusicPanel 兼容版](https://github.com/Plumess/TS3AudioBot-CloudMusic-plugin/releases/tag/musicpanel-queue-v1)；也可从 [兼容分支](https://github.com/Plumess/TS3AudioBot-CloudMusic-plugin/tree/fix/playback-and-queue)自行构建。
+
+备份现有 `YunBot.dll` 和音源配置，校验下载的 DLL 并放入机器人插件目录。重启机器人后，用网易云播放一份超过六首的列表验证滚动加载、移动和移除。查看和编辑分别沿用 MusicPanel 的同频道查看及播控权限。聊天里的 `!yun list` 仍显示三首预览。
+
 ## 登记机器人
 
 在 TS3 里以管理员身份连接服务器。右键左侧的服务器名，打开「编辑虚拟服务器 → 更多 → 主机」。把向导输出的整行 `MusicPanel-TS6-v2 …` 填入 **主机消息（Host Message）**，将显示模式设为 **不显示**，然后应用。面板进服后读取这项登记，欢迎语照常显示。
