@@ -2,20 +2,20 @@
 
 给 TeamSpeak 里的音乐机器人加一个播放器：粘贴网易云或哔哩哔哩链接点歌，拖进度、切歌、看封面、歌词和待播。只听歌的玩家用原来的 TeamSpeak 客户端进频道即可。
 
-[下载 v0.6.0](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/tag/v0.6.0) · [客户端安装](#客户端安装) · [管理员部署](#管理员部署) · [支持的音源](#支持的音源) · [构建与目录](#构建与目录)
+[下载最新版](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/latest) · [客户端安装](#客户端安装) · [管理员部署](#管理员部署) · [支持的音源](#支持的音源) · [构建与目录](#构建与目录)
 
 ## 客户端安装
 
-按**你电脑上的 TeamSpeak 版本**选。TS3 和 TS6 玩家可以在同一台 TS3 Server 上体验各自的面板，控制同一个已经配置好的音乐机器人。
+在[最新版发行页](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/latest)按**你电脑上的 TeamSpeak 版本**选择安装包。TS3 和 TS6 玩家可以在同一台 TS3 Server 上体验各自的面板，控制同一个已经配置好的音乐机器人。
 
 | 你的客户端 | 安装包 | 安装后怎么打开 |
 | --- | --- | --- |
-| **TeamSpeak 3.6.2** · Windows x64 | [下载插件](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/download/v0.6.0/MusicPanel-0.6.0-windows-x64.ts3_plugin) | 安装后进机器人频道，点机器人名字 |
-| **TeamSpeak 3.6.2** · Linux x64 | [下载插件](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/download/v0.6.0/MusicPanel-0.6.0-linux-amd64.ts3_plugin) | 按指南安装后进机器人频道，点机器人名字 |
-| **TeamSpeak 6** · Windows x64 | [下载安装器](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/download/v0.6.0/MusicPanel-TS6-0.6.0-Windows-x64.exe) | 从开始菜单打开 MusicPanel |
-| **TeamSpeak 6** · Linux x64（X11） | [下载压缩包](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/download/v0.6.0/MusicPanel-TS6-0.6.0-Linux-x64.zip) | 解压后运行 `sh run-linux.sh` |
+| **TeamSpeak 3.6.2** · Windows x64 | `MusicPanel-*-windows-x64.ts3_plugin` | 安装后进机器人频道，点机器人名字 |
+| **TeamSpeak 3.6.2** · Linux x64 | `MusicPanel-*-linux-amd64.ts3_plugin` | 按指南安装后进机器人频道，点机器人名字 |
+| **TeamSpeak 6** · Windows x64 | `MusicPanel-TS6-*-Windows-x64.exe` | 从开始菜单打开 MusicPanel |
+| **TeamSpeak 6** · Linux x64（X11） | `MusicPanel-TS6-*-Linux-x64.zip` | 解压后运行 `sh run-linux.sh` |
 
-同一版本的[文件校验表](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/download/v0.6.0/SHA256SUMS)和 [Windows 运行库源码清单](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/download/v0.6.0/MusicPanel-TS6-0.6.0-Windows-runtime-sources.txt)也在发行页。需要自行编译时，参见[构建说明](BUILD.md)。
+[文件校验表](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/latest/download/SHA256SUMS)和 Windows 运行库源码清单也在发行页。需要自行编译时，参见[构建说明](BUILD.md)。
 
 ### TS3：内嵌播放器
 
@@ -41,8 +41,8 @@
 | 服务端支持 | 向导模式 | 要部署的组件 |
 | --- | --- | --- |
 | TS3 和 TS6 | `all` | TS3 机器人模块 + TS6 机器人模块和网关 |
-| 只支持 TS3 | `ts3` | [MusicSeekStock.dll](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/download/v0.6.0/MusicSeekStock.dll) 和使用者权限 |
-| 只支持 TS6 | `ts6` | [MusicPanelGateway.dll](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/download/v0.6.0/MusicPanelGateway.dll)、[HTTPS 网关](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/download/v0.6.0/MusicPanel-TS6-Gateway.zip)和使用者权限 |
+| 只支持 TS3 | `ts3` | [MusicSeekStock.dll](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/latest/download/MusicSeekStock.dll) 和使用者权限 |
+| 只支持 TS6 | `ts6` | [MusicPanelGateway.dll](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/latest/download/MusicPanelGateway.dll)、[HTTPS 网关](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/latest/download/MusicPanel-TS6-Gateway.zip)和使用者权限 |
 
 ### Linux 一键安装
 
@@ -51,14 +51,29 @@
 直接从 GitHub 下载同版本向导并运行。把 `all` 换成你需要的模式：
 
 ```sh
-(p=$(mktemp) || exit; trap 'rm -f "$p"' EXIT; curl -fsSL --proto '=https' -o "$p" https://raw.githubusercontent.com/Plumess/TS3AudioBot-MusicPanel/v0.6.0/scripts/install-server.py && python3.11 "$p" all --release v0.6.0)
+(p=$(mktemp) || exit; trap 'rm -f "$p"' EXIT; curl -fsSL --proto '=https' -o "$p" https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/latest/download/install-server.py && python3.11 "$p" all)
 ```
 
-已下载源码时，可从项目根目录运行 `python3.11 scripts/install-server.py all`，向导会选择该模式最新的完整稳定发行版。可用 `--release v0.6.0` 固定版本，或用 `--assets-dir dist/server` 安装[本地构建](BUILD.md#服务端)。
+已下载源码时，可从项目根目录运行 `python3.11 scripts/install-server.py all`，向导会选择该模式最新的完整稳定发行版。可用 `--release <标签>` 固定版本，或用 `--assets-dir dist/server` 安装[本地构建](BUILD.md#服务端)。
 
 **交给 Agent 安装**（把 `all` 换成需要的模式）：
 
 > 请按 [MusicPanel README](https://github.com/Plumess/TS3AudioBot-MusicPanel) 在我现有的 TS3 Server 和 TS3AudioBot 上安装 MusicPanel，模式选 `all`。先核对机器人、音源和网络，列出计划并在我确认后备份、安装。管理接口保持现有访问范围，凭据由我在本机终端输入。最后用普通用户权限验证，并告诉我客户端怎么安装、还有哪些步骤需要我完成。
+
+### 谁能使用面板
+
+**朋友服推荐按频道开放。** 用 TeamSpeak 的频道密码或加入权限决定谁能进入机器人所在频道。同频道用户可用 TS6 面板点歌和播控，不需要提前分组；TS3 面板沿用已有的机器人命令权限。面板权限不会授予 TeamSpeak 管理权限。
+
+向导给新启用的 TS6 默认选「同频道」，给 TS3 默认选「沿用现有机器人命令权限」。已有 TS6 权限默认保留。已安装的服务器可以直接按[同频道授权](docs/ts6-server.md#面板授权)调整，不需要重装。
+
+### 按需限制播控
+
+| 需求 | 推荐设置 |
+| --- | --- |
+| 只让频道管理员播控 | 选择本服的 `Channel Admin`，或建一个只分配给少数人的专用点歌组 |
+| 大家能看，只有部分人能控制 | 同频道或 `Guest` 设为只读，再单独给专用组播控 |
+
+定制时用本服的**频道组 ID**，不是频道 ID 或服务器组 ID。按 [TS3 授权](docs/ts3.md#授权与验收)或 [TS6 授权](docs/ts6-server.md#面板授权)修改机器人数据目录里的 `rights.toml`，再由机器人管理员私聊执行 `!rights reload`。**也要检查已有的聊天点歌权限**：两者分别有授权来源，限制面板不会自动收回聊天命令，TS3 面板还会复用这些命令权限。
 
 ### 配置与验收
 

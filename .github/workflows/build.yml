@@ -187,6 +187,7 @@ jobs:
         run: |
           args=()
           if [[ "$REF_TYPE" == tag ]]; then args+=(--tag "$REF_NAME"); fi
+          cp scripts/install-server.py dist/release/install-server.py
           python3 scripts/prepare-release.py dist/release "${args[@]}"
       - uses: actions/upload-artifact@v7
         with:

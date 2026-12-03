@@ -34,6 +34,7 @@ def manifest(directory, tag=None):
         "MusicSeekStock.dll": None,
         "MusicPanelGateway.dll": None,
         "MusicPanel-TS6-Gateway.zip": {"gateway/gateway.sh", "gateway/DIRECT_TLS_V2"},
+        "install-server.py": None,
     }
     entries = {path.name: path for path in directory.iterdir() if path.name != "SHA256SUMS"}
     if entries.keys() != expected.keys():
@@ -46,8 +47,11 @@ def manifest(directory, tag=None):
         if name == runtime_notice:
             notice = path.read_text(encoding="utf-8")
             if (f"tree/v{ts6}" not in notice or ".src.tar.zst" not in notice
-                    or "mingw-w64-ucrt-x86_64-gtk3" not in notice):
+                    or "mingw-w64-ucrt-x86_64-gtk3" not in notice or "NotoSansSC-LICENSE.txt" not in notice):
                 raise ValueError(f"{name} is missing bundled runtime source information")
+        elif name == "install-server.py":
+            if path.read_bytes() != (ROOT / "scripts" / name).read_bytes():
+                raise ValueError(f"{name} differs from the release source")
         elif expected[name] is None:
             with path.open("rb") as source:
                 if source.read(2) != b"MZ":

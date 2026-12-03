@@ -209,7 +209,6 @@ class Hotkey:
 class Companion:
     def __init__(self, backend, profile, appearance, *, actions, on_quit):
         self.backend = backend
-        Gtk.Settings.get_default().set_property("gtk-font-name", "Segoe UI 9")
         self.window, self.view = build_window(self.backend, self.close_panel, self.on_window_key)
         self.handle = None
         self.tracker = AppearanceTracker()

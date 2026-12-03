@@ -37,8 +37,14 @@ def main():
     handle, already_running = existing_instance()
     if already_running:
         return
+    import gi
+    gi.require_version("PangoCairo", "1.0")
+    from gi.repository import PangoCairo
+    from musicpanel_ts6.windows.fonts import panel_family
     from musicpanel_ts6.windows.window import Companion, Gtk
     from musicpanel_ts6.ui.application import Application
+    family = panel_family(PangoCairo.FontMap.get_default(), APP / "fonts")
+    Gtk.Settings.get_default().set_property("gtk-font-name", family + " 9")
     Gtk.Window.set_default_icon_from_file(str(APP / "musicpanel.png"))
     path = PROFILE / "remote-app.dat"
     application = Application(PROFILE, partial(load, path), partial(save, path), Companion)

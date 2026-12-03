@@ -81,7 +81,7 @@ def download_release(mode, tag=None):
     selected = None
     if tag:
         if not re.fullmatch(r"v[0-9][0-9A-Za-z._-]{0,63}", tag):
-            raise ValueError("Release 标签应形如 v0.6.0。")
+            raise ValueError("Release 标签应以 v 开头并包含版本号。")
         releases = [json.loads(read_url(f"{API}/tags/{quote(tag)}", 2_000_000))]
     else:
         releases = json.loads(read_url(f"{API}?per_page=100", 16_000_000))
@@ -254,11 +254,31 @@ def add_rights(text, mode, selector, rights):
     if starts != stops or starts > 1 or (starts and not pattern.search(text)):
         raise ValueError("MusicPanel 权限块标记不完整；请先检查 rights.toml。")
     body = "\n".join(("  " + json.dumps(item) + ",") for item in rights)
-    # TS3AudioBot ORs matchers at the same level; require voice requests in a nested rule.
-    block = f'{start}\n[[rule]]\n{selector}\n\n[[rule.rule]]\nisapi = false\n"+" = [\n{body}\n]\n{stop}\n'
+    # TS3AudioBot ORs matchers at the same level; keep a group and the non-API check separate.
+    match = f"{selector}\n\n[[rule.rule]]\n" if selector else ""
+    block = f'{start}\n[[rule]]\n{match}isapi = false\n"+" = [\n{body}\n]\n{stop}\n'
     result = pattern.sub(lambda _: block, text, count=1) if starts else text.rstrip() + "\n\n" + block
     tomllib.loads(result)
     return result
+
+
+def choose_panel_rights(text, mode, view, control):
+    ts6 = mode == "ts6-users"
+    label = "TS6" if ts6 else "TS3"
+    allowed = ("channel", "keep", "group") if ts6 else ("keep", "group")
+    default = "channel" if ts6 and "cmd.ts6panel.join" not in text else "keep"
+    choices = ("channel=同频道、keep=保留、group=指定频道组" if ts6
+               else "keep=沿用现有机器人命令权限、group=指定频道组")
+    scope = ask(f"{label} 面板授权：{choices}", default, lambda value: value in allowed)
+    if scope == "keep":
+        return text, f"{label} 面板：沿用现有权限，不新增命令授权。"
+    group = (number("使用面板的现有 TeamSpeak 频道组 ID（不是频道 ID）", None, 1, 99999999)
+             if scope == "group" else None)
+    controls = yes(f"允许{label}面板控制播放（否则只读）", True)
+    selector = f"channelgroupid = [{group}]" if group is not None else None
+    audience = f"频道组 {group}" if group is not None else "机器人同频道用户"
+    return add_rights(text, mode, selector, control if controls else view), (
+        f"{label} 面板：{audience}，{'允许播控' if controls else '只读'}。")
 
 
 def managed_path(data, value, label):
@@ -849,12 +869,12 @@ def run_install(mode, version, files, scratch, port=DIRECT_PORT, *, origin=None,
             plans.extend(tls_files)
         else:
             check_loopback_ports(port)
-    group = number("使用面板的现有 TeamSpeak 频道组 ID（不是频道 ID）", None, 1, 99999999)
-    controls = yes("允许该频道组控制播放（否则只读）", True)
-    group_selector = f"channelgroupid = [{group}]"
+    access_plan = []
     if "ts3" in modes:
-        commands = ["cmd.song", "cmd.seek", "cmd.pause", "cmd.volume"] if controls else ["cmd.song"]
-        merged_rights = add_rights(merged_rights, "ts3", group_selector, commands + source_commands(selected, controls))
+        view = ["cmd.song"] + source_commands(selected, False)
+        control = ["cmd.song", "cmd.seek", "cmd.pause", "cmd.volume"] + source_commands(selected, True)
+        merged_rights, access = choose_panel_rights(merged_rights, "ts3", view, control)
+        access_plan.append(access)
     if has_ts6:
         gateway = ["/usr/bin/env", f"MUSICPANEL_PYTHON={sys.executable}", "/bin/sh",
                    str(destination / "gateway/gateway.sh"), "--db", str(destination / "grants.sqlite3")]
@@ -862,8 +882,9 @@ def run_install(mode, version, files, scratch, port=DIRECT_PORT, *, origin=None,
         unit = plan_gateway_service(serve, port)
         if unit:
             plans.append(unit)
-        user_rights = ["cmd.ts6panel.join", "cmd.ts6panel.control"] if controls else ["cmd.ts6panel.join"]
-        merged_rights = add_rights(merged_rights, "ts6-users", group_selector, user_rights)
+        merged_rights, access = choose_panel_rights(merged_rights, "ts6-users",
+                                                   ["cmd.ts6panel.join"], ["cmd.ts6panel.join", "cmd.ts6panel.control"])
+        access_plan.append(access)
         config_file = destination / "gateway.json"
         plans.extend(file_plan(destination / name, bundle[name]) for name in sorted(GATEWAY_FILES))
         plans.append(file_plan(pair_key, f"{server_uid} {key}\n", True))
@@ -882,6 +903,8 @@ def run_install(mode, version, files, scratch, port=DIRECT_PORT, *, origin=None,
     changes = planned_changes(plans)
     for path, *_ in changes:
         print(f"  {path}")
+    for access in access_plan:
+        print("  " + access)
     if has_ts6 and direct:
         print(f"  MusicPanel 独立监听 TCP {port}（TLS）。")
     if register:

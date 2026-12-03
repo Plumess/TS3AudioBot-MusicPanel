@@ -8,7 +8,7 @@ TeamSpeak 6 + MusicPanel → HTTPS → 本机网关 → Unix 套接字 → TS3Au
 
 ## 用向导部署
 
-1. **准备机器人和权限。** 用 `!yun play` 或 `!bili play` 验证现有音源。备好机器人数据目录、运行方式（原生或 Docker），以及要使用面板的 TeamSpeak **频道组 ID**。Docker 使用宿主机的持久化挂载目录。
+1. **准备机器人和权限。** 用 `!yun play` 或 `!bili play` 验证现有音源。备好机器人数据目录和运行方式（原生或 Docker）。Docker 使用宿主机的持久化挂载目录。若要按组授权，还需准备 TeamSpeak **频道组 ID**。
 2. **运行[安装向导](../README.md#linux-一键安装)。** 选 `ts6`；同时支持 TS3 客户端则选 `all`。填玩家能访问网关的域名或 IP；进服地址能直达这台主机时就填同一个地址。向导生成证书，并按你的选择加载机器人模块和启动网关。
 3. **放通入口。** 根据部署环境，在主机防火墙、云安全组或路由器上放行或转发 **`18443/TCP`** 到网关主机。端口冲突时，用 `--gateway-port` 指定网关监听端口；外部端口和本机端口不同时，把带外部端口的地址交给向导。
 4. **[登记机器人](#登记机器人)**，然后从玩家网络打开 TS6 和 MusicPanel 试一次。
@@ -23,19 +23,10 @@ TeamSpeak 6 + MusicPanel → HTTPS → 本机网关 → Unix 套接字 → TS3Au
 
 ## 手动部署
 
-1. 从 [v0.6.0 Release](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/tag/v0.6.0) 下载 `MusicPanelGateway.dll`、`MusicPanel-TS6-Gateway.zip` 和 `SHA256SUMS`，或按[构建说明](../BUILD.md#服务端)生成。校验文件后，把 DLL 放入机器人插件目录，把网关解压到运行用户的私有目录。
+1. 从[最新版发行页](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/latest)下载 `MusicPanelGateway.dll`、`MusicPanel-TS6-Gateway.zip` 和 `SHA256SUMS`，或按[构建说明](../BUILD.md#服务端)生成。校验文件后，把 DLL 放入机器人插件目录，把网关解压到运行用户的私有目录。
 2. 在 `bots/<实例名>/` 下创建 `.musicpanel-socket`（`0700`），所有者设为网关的运行账号。机器人和网关使用同一个宿主机 UID；Docker 部署时，这个目录位于机器人数据的绑定挂载中。
 3. 使用 `openssl rand -base64 20` 生成登记 ID，使用 `openssl rand -hex 32` 生成握手密钥。把两者按「登记 ID、空格、握手密钥」写入实例下的 `musicpanel-ts6-pair.key`，文件权限设为 `0600`。在机器人实例 `bot.toml` 的 `[events].onconnect` 里合并 `!plugin load MusicPanelGateway.dll`；多条加载命令可用 `!xecute` 合并。
-4. 在机器人的 `rights.toml` 中添加下方规则，将 `42` 换成使用者的频道组 ID。用于查看时只需 `cmd.ts6panel.join`，用于播控时同时给出 `cmd.ts6panel.control`。重启机器人，或执行 `!rights reload` 和 `!plugin load MusicPanelGateway.dll` 立即生效。
-
-```toml
-[[rule]]
-channelgroupid = [42]
-
-  [[rule.rule]]
-  isapi = false
-  "+" = ["cmd.ts6panel.join", "cmd.ts6panel.control"]
-```
+4. 按[面板授权](#面板授权)配置机器人权限。重启机器人，或由机器人管理员私聊执行 `!rights reload` 和 `!plugin load MusicPanelGateway.dll`。
 
 5. 在网关目录生成 TLS 证书和私钥。把证书、私钥和配置存放在该用户的私有目录，私钥和配置使用 `0600`。
 
@@ -78,6 +69,35 @@ MusicPanel-TS6-v2 REGISTRATION_ID BOT_UID https://ts.example.org:18443 SHA256_FI
 
    放通或转发网关端口，再用普通用户权限验收。公开登记行只包含标识、地址和证书指纹，握手密钥只由网关和机器人读取。
 
+## 面板授权
+
+**按频道开放（朋友服推荐）：** 同频道的人都能打开面板、点歌和控制播放，离开频道后权限失效。使用频道密码或加入权限控制谁能进来。向导给新启用的 TS6 默认选择 `channel`。已部署时，将 `rights.toml` 现有的 TS6 面板规则替换为下面这一段，然后执行 `!rights reload`：
+
+```toml
+[[rule]]
+isapi = false
+"+" = ["cmd.ts6panel.join", "cmd.ts6panel.control"]
+```
+
+**按频道组定制：** 在 TeamSpeak 的频道组管理里查看本服的**频道组 ID**。已有权限的 ServerQuery 也可运行 `channelgrouplist`、读取 `cgid`。向导中选择指定组，或用下面的手动规则。常用选择是 `Channel Admin` 或只分配给部分玩家的专用点歌组。
+
+将 `42` 换成实际组 ID。要限制播控给指定组，先移除全频道规则中的 `cmd.ts6panel.control`；若其他人也不应查看，则删除整段全频道规则。在现有配置之外再开一组时，把新增规则放在向导的 `BEGIN MusicPanel` / `END MusicPanel` 标记之外。
+
+```toml
+[[rule]]
+channelgroupid = [42]
+
+  [[rule.rule]]
+  isapi = false
+  "+" = ["cmd.ts6panel.join", "cmd.ts6panel.control"]
+```
+
+- **只读：** 只保留 `cmd.ts6panel.join`，可连接并查看曲目、进度和待播。
+- **播控：** 同时保留 `cmd.ts6panel.control`，可点歌、切歌、拖进度和调频道音量。
+- **收回：** 删除新增规则，再由机器人管理员私聊执行 `!rights reload`。已有面板会话也会重新检查当前频道和权限。
+
+已启用面板的服务器改权限后，执行 `!rights reload` 即可生效，无需重新登记或重启网关。给 `Guest` 开放时，任何以该频道组和机器人同频道的人都能按授权使用面板，但不会获得 TeamSpeak 管理权限。聊天点歌的命令权限和面板权限分别配置。
+
 ## 验收与排查
 
 从实际玩家网络用 [TS6 客户端](ts6-client.md)进入机器人频道。面板能显示当前曲目或「暂无播放」后，试播一条已知可用的链接并拖一次进度。只读账号用来确认曲目能查看、播控仍受限。
@@ -88,6 +108,7 @@ MusicPanel-TS6-v2 REGISTRATION_ID BOT_UID https://ts.example.org:18443 SHA256_FI
 | 本机正常，外网连不上 | 核对公网地址、云安全组或 WAN 端口转发；用玩家所在网络重试。若外网可用、家里使用公网地址失败，再检查路由器的 NAT 回流设置。 |
 | 向导找不到机器人 | 用 `!plugin list` 核对模块，检查实例是否在线，以及网关账号和机器人对 `.musicpanel-socket` 的访问权限。 |
 | 面板找不到支持的频道 | 核对实际同频道、登记中的机器人 UID 和主机消息模式。保存后重新进服测试。 |
+| 机器人未确认连接 | 检查使用者在机器人所在频道的实际频道组是否获得 `cmd.ts6panel.join`。授予权限并重载后，在小窗设置中点「重新连接 TeamSpeak」。 |
 | 证书指纹不匹配 | 将当前网关证书的 SHA-256 指纹更新到主机消息，再用客户端验证。保留原证书和私钥可维持已有登记。 |
 | 只能看曲目 | 核对该用户的频道组 ID 和 `cmd.ts6panel.control`。 |
 

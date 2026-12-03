@@ -29,7 +29,7 @@ python integrations/teamspeak6/installer/windows/build.py \
   --package-db "$(cygpath -am /var/lib/pacman/local)"
 ```
 
-安装器包含客户端运行库、许可文件和与包版本对应的 MSYS2 源码链接，输出到 `dist/ts6/`，不包含服务器配置或凭据。发布时一并上传生成的 Windows 运行库源码清单。
+安装器包含客户端运行库、许可文件和对应的 MSYS2 源码链接。构建还会下载并校验固定上游版本的 [Noto Sans SC](https://github.com/notofonts/noto-cjk) 与 SIL OFL 许可证；它是 MusicPanel 的私有界面字体，不安装到系统。Windows 构建使用打包的 Pango 运行库验收实际字形，并对比原系统字体的文字尺寸。产物在 `dist/ts6/`，不含服务器配置或凭据；发布时一并上传运行库源码清单。
 
 ## 服务端
 
@@ -57,14 +57,15 @@ python3.11 scripts/install-server.py all --assets-dir dist/server
 
 ## 发布
 
-CI 构建四个客户端安装包、两个机器人 DLL、一个网关 ZIP 和 Windows 运行库源码清单，汇总为 `MusicPanel-release-assets`。汇总步骤核对文件名、版本和压缩包后生成 `SHA256SUMS`。TS3 和 TS6 共用发行版本，两个 `VERSION` 文件必须与 Release 标签一致；`all` 从该 Release 获取全部服务端资产。
+CI 构建四个客户端安装包、两个机器人 DLL、一个网关 ZIP 和 Windows 运行库源码清单，连同安装向导汇总为 `MusicPanel-release-assets`。汇总步骤核对文件名、版本和压缩包后生成 `SHA256SUMS`。TS3 和 TS6 共用发行版本，两个 `VERSION` 文件必须与 Release 标签一致；`all` 从该 Release 获取全部服务端资产。
 
 用当前版本标签（例如 `v0.6.0`）触发构建后，官方仓库会创建 **Release 草稿**。核对发行说明和所有资产后，从 GitHub 发布草稿。普通分支构建只生成可下载的产物。
 
-本地也可以把八项构建资产放到一个空目录，运行相同的校验：
+本地也可以把八项构建资产放到一个空目录，再加入安装向导，运行相同的校验：
 
 ```bash
-python3 scripts/prepare-release.py dist/release --tag v0.6.0
+cp scripts/install-server.py dist/release/
+python3 scripts/prepare-release.py dist/release --tag "v$(tr -d '\r\n' < integrations/teamspeak6/VERSION)"
 ```
 
 

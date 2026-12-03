@@ -1,11 +1,15 @@
 """Build the per-user Windows installer from a local MSYS2 UCRT64 installation."""
 
 import argparse
+from hashlib import sha256
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
+from urllib.request import urlopen
 
 
 HERE = Path(__file__).resolve().parent
@@ -13,6 +17,25 @@ INTEGRATION = HERE.parents[1]
 DESKTOP = INTEGRATION / "desktop"
 ROOT = INTEGRATION.parents[1]
 VERSION = (INTEGRATION / "VERSION").read_text(encoding="ascii").strip()
+FONT_COMMIT = "523d033d6cb47f4a80c58a35753646f5c3608a78"
+FONT_FILES = {
+    "NotoSansSC-VF.ttf": (
+        "Sans/Variable/TTF/Subset/NotoSansSC-VF.ttf",
+        "d68bafcb48a2707749396aa12bbbd833cb70401f3a9a689fd2902c7e0d295964",
+    ),
+    "NotoSansSC-LICENSE.txt": ("LICENSE", "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"),
+}
+
+
+def bundle_fonts(path):
+    path.mkdir()
+    for name, (source, digest) in FONT_FILES.items():
+        with urlopen(f"https://raw.githubusercontent.com/notofonts/noto-cjk/{FONT_COMMIT}/{source}",
+                     timeout=60) as response:
+            payload = response.read(20_000_000)
+        if sha256(payload).hexdigest() != digest:
+            raise SystemExit(f"Unrecognized upstream Noto font asset: {name}")
+        (path / name).write_bytes(payload)
 
 
 def runtime_sources(manifest, database):
@@ -28,6 +51,8 @@ def runtime_sources(manifest, database):
         "Unmodified MSYS2 UCRT64 runtime files. License texts: runtime/share/licenses/.",
         "Source tarballs: https://repo.msys2.org/mingw/sources/",
         "MusicPanel source: https://github.com/Plumess/TS3AudioBot-MusicPanel/tree/v" + VERSION,
+        "Noto Sans SC, SIL Open Font License 1.1 (app/fonts/NotoSansSC-LICENSE.txt):",
+        "  https://github.com/notofonts/noto-cjk/tree/" + FONT_COMMIT,
         "",
     ]
     for line in manifest.splitlines():
@@ -72,6 +97,7 @@ def build(args, scratch):
         shutil.copy2(DESKTOP / "musicpanel_ts6" / name, app / "musicpanel_ts6" / name)
     shutil.copytree(INTEGRATION / "protocol/musicpanel_protocol", app / "musicpanel_protocol",
                     ignore=shutil.ignore_patterns("__pycache__"))
+    bundle_fonts(app / "fonts")
 
     for path in sorted((ucrt / "bin").glob("*.dll")):
         shutil.copy2(path, runtime / "bin")
@@ -84,6 +110,11 @@ def build(args, scratch):
             shutil.copytree(path, runtime / path.relative_to(ucrt),
                             ignore=shutil.ignore_patterns("__pycache__", "test", "tests", "*.a",
                                                           "idlelib", "tkinter", "ensurepip", "*.h"))
+    if sys.platform == "win32":
+        env = dict(os.environ, PATH=str(runtime / "bin") + os.pathsep + os.environ.get("PATH", ""),
+                   GI_TYPELIB_PATH=str(runtime / "lib/girepository-1.0"), PYGI_DLL_PATH=str(runtime / "bin"))
+        subprocess.run((str(runtime / "bin/python.exe"), "-B", "-E", "-s", str(HERE / "verify_font.py"),
+                        str(payload)), env=env, check=True, timeout=30)
     manifest = args.packages.read_text(encoding="utf-8").strip()
     if not manifest or not (runtime / "share/licenses").is_dir():
         raise SystemExit("Supply the runtime package manifest and installed license texts")

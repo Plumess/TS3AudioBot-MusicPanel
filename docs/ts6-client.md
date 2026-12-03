@@ -4,14 +4,14 @@ MusicPanel 是与 TeamSpeak 6 并排使用的独立播放器。使用前，向�
 
 ## 安装与连接
 
-- **Windows x64：** 运行[安装器](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/download/v0.6.0/MusicPanel-TS6-0.6.0-Windows-x64.exe)，随后从开始菜单打开 MusicPanel。
+- **Windows x64：** 从[最新版发行页](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/latest)运行 `MusicPanel-TS6-*-Windows-x64.exe`，随后从开始菜单打开 MusicPanel。无需单独安装中文字体。
 - **Linux x64（X11）：** 准备 Python 3.9+、GTK 3、PyGObject、Xlib 和 Python websockets。Debian / Ubuntu 的依赖安装示例：
 
 ```sh
 sudo apt install python3-gi python3-xlib python3-websockets gir1.2-gtk-3.0 librsvg2-common adwaita-icon-theme
 ```
 
-Linux 下载并解压 [客户端压缩包](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/download/v0.6.0/MusicPanel-TS6-0.6.0-Linux-x64.zip)，在解压目录运行 `sh run-linux.sh`。
+Linux 从同一发行页下载并解压 `MusicPanel-TS6-*-Linux-x64.zip`，在解压目录运行 `sh run-linux.sh`。
 
 1. 打开 TeamSpeak 6 的「设置 → 扩展 → 远程应用程序」，启用本机访问，端口保持 `5899`。
 2. 连接语音服务器，进入机器人所在频道，打开 MusicPanel。
