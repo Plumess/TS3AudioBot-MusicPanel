@@ -186,7 +186,8 @@ namespace MusicPanel.Ts6
 
         private async Task<object?> ExecutePanelCommand(string? action, string[] args, ClientCall caller)
         {
-            if (args.Length > (action == "yun.paneledit" ? 3 : 2)
+            bool queueEdit = action == "yun.paneledit";
+            if (args.Length > (queueEdit ? 3 : 2)
                 || args.Any(item => item.Length > 380 || item.Any(char.IsControl)))
                 throw new ArgumentException();
             if (action == "ts6panel.state" && args.Length == 0)
@@ -211,7 +212,7 @@ namespace MusicPanel.Ts6
             string source = parts[0], command = parts[1];
             var currentSource = MediaLink.FromTrack(Observe())?.Source;
             string? argument = args.Length == 1 ? args[0] : null;
-            if (action == "yun.paneledit")
+            if (queueEdit)
             {
                 if (source != currentSource || args.Length != 3 || (args[0] != "next" && args[0] != "remove")
                     || !Regex.IsMatch(args[1], @"\A[0-9a-f]{32}\z") || !Regex.IsMatch(args[2], @"\A[0-9a-f]{32}\z"))
@@ -248,8 +249,12 @@ namespace MusicPanel.Ts6
             var context = new ExecutionInformation(injector);
             context.AddModule(caller);
             context.AddModule<InvokerData>(caller);
-            context.AddModule(new CallerInfo(true) { CommandComplexityMax = config.Commands.CommandComplexity.Value });
-            var commandArgs = action == "yun.paneledit" ? args.Select(value => (ICommand)new ResultCommand(value)).ToArray()
+            context.AddModule(new CallerInfo(true) {
+                CommandComplexityMax = config.Commands.CommandComplexity.Value,
+                // The queue command independently rechecks the panel's live control rights.
+                SkipRightsChecks = queueEdit,
+            });
+            var commandArgs = queueEdit ? args.Select(value => (ICommand)new ResultCommand(value)).ToArray()
                 : argument == null ? Array.Empty<ICommand>() : new ICommand[] { new ResultCommand(argument) };
             return await entry.Execute(context, commandArgs);
         }

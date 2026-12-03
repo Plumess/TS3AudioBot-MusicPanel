@@ -13,6 +13,14 @@ TeamSpeak 6 + MusicPanel → HTTPS → 本机网关 → Unix 套接字 → TS3Au
 3. **放通入口。** 根据部署环境，在主机防火墙、云安全组或路由器上放行或转发 **`18443/TCP`** 到网关主机。端口冲突时，用 `--gateway-port` 指定网关监听端口；外部端口和本机端口不同时，把带外部端口的地址交给向导。
 4. **[登记机器人](#登记机器人)**，然后从玩家网络打开 TS6 和 MusicPanel 试一次。
 
+## 更新已有部署
+
+已部署 0.6.2，但在有播控权限时仍无法删除待播或移到下一首，可以单独更新机器人模块。已正常使用的播放器、HTTPS 网关、云音乐插件和授权配置可以保留。
+
+1. 从 [0.6.2 发行页](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/tag/v0.6.2)下载最新的 `MusicPanelGateway.dll` 和 `SHA256SUMS`，在下载目录执行 `grep '  MusicPanelGateway.dll$' SHA256SUMS | sha256sum -c -`。
+2. 备份 TS3AudioBot 插件目录里的旧 DLL，替换为刚校验的版本。安排一次 **TS3AudioBot** 重启；重启会清空内存中的待播，TeamSpeak 语音服务器可保持运行。使用共享机器人网络的 B 站解析容器时，通过 Compose 一并重启解析器。
+3. 用同频道、有播控权限的玩家账号，确认网易云待播可以移除和移动。客户端无需重新安装或配对。
+
 ## 网易云完整待播
 
 已有部署请用向导升级 TS6 机器人模块和 HTTPS 网关，并让玩家更新桌面端。现有云音乐插件仍可显示真实总数和三首预览。完整滚动和编辑需要安装 [CloudMusic 的 MusicPanel 兼容版](https://github.com/Plumess/TS3AudioBot-CloudMusic-plugin/releases/tag/musicpanel-queue-v1)；也可从 [兼容分支](https://github.com/Plumess/TS3AudioBot-CloudMusic-plugin/tree/fix/playback-and-queue)自行构建。

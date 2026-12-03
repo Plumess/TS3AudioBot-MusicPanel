@@ -44,6 +44,8 @@
 | 只支持 TS3 | `ts3` | [MusicSeekStock.dll](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/latest/download/MusicSeekStock.dll) 和使用者权限 |
 | 只支持 TS6 | `ts6` | [MusicPanelGateway.dll](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/latest/download/MusicPanelGateway.dll)、[HTTPS 网关](https://github.com/Plumess/TS3AudioBot-MusicPanel/releases/latest/download/MusicPanel-TS6-Gateway.zip)和使用者权限 |
 
+已经部署 0.6.2 的 TS6 管理员，若遇到网易云待播删除或移动失败，只需[更新机器人模块](docs/ts6-server.md#更新已有部署)。播放器继续使用 0.6.2，无需重新安装、授权或配对。新部署直接使用发行页当前资产。
+
 ### Linux 一键安装
 
 在机器人宿主机上，用有权写入机器人数据目录的普通账号运行。准备 **Python 3.11+**；直连部署 TS6 时还需要 **OpenSSL**。向导会校验文件、列出部署计划，经确认后备份并安装。
